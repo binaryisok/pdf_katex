@@ -4,10 +4,27 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - run: npm run check
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          CHROME_NO_SANDBOX: "1"
       - run: docker build -t pdf-katex .
+      - name: Check boot and readiness under a memory limit
+        run: |
+          export AUTH_KEY="$(openssl rand -hex 32)"
+          docker run -d --name probe --memory=1g --health-interval=2s \
+            -e AUTH_KEY -e CHROME_NO_SANDBOX=1 pdf-katex
+          trap 'docker stop probe' EXIT
+          for i in {1..15}; do
+            if [ "$(docker inspect -f '{{.State.Health.Status}}' probe)" = healthy ]; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs probe
+          exit 1

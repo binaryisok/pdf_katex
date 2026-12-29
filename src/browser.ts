@@ -1,0 +1,78 @@
+import { execFileSync } from "node:child_process";
+import { Worker } from "node:worker_threads";
+import puppeteer, { type Browser } from "puppeteer-core";
+
+export async function render(
+  input: string,
+  {
+    timeout = 15000,
+    memoryKB = 786432,
+    executablePath = process.env.CHROME_PATH || "/usr/bin/chromium",
+  } = {},
+) {
+  const worker = new Worker(new URL("./document.js", import.meta.url), {
+    workerData: input,
+    resourceLimits: { maxOldGenerationSizeMb: 96 },
+  });
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const deadline = setTimeout(
+    () => controller.abort(Error("Render timeout")),
+    timeout,
+  );
+  let browser: Browser | undefined;
+  let monitor: NodeJS.Timeout | undefined;
+  try {
+    const html = await new Promise<string>((resolve, reject) => {
+      worker.once("message", resolve);
+      worker.once("error", reject);
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+    browser = await puppeteer.launch({
+      executablePath,
+      signal,
+      timeout,
+      args: [
+        "--js-flags=--max-old-space-size=128",
+        ...(process.env.CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
+      ],
+    });
+    const pid = browser.process()!.pid!;
+    // Puppeteer launches a separate Linux process group for Chromium.
+    function checkMemory() {
+      try {
+        const rows = execFileSync("ps", ["-eo", "pgid=,rss="], {
+          encoding: "utf8",
+          timeout: 1000,
+        });
+        let total = 0;
+        for (const row of rows.trim().split("\n")) {
+          const [group, rss] = row.trim().split(/\s+/).map(Number);
+          if (group === pid) total += rss;
+        }
+        if (!total || total > memoryKB)
+          controller.abort(Error("Browser memory limit"));
+      } catch {
+        controller.abort(Error("Memory check failed"));
+      }
+    }
+    checkMemory();
+    signal.throwIfAborted();
+    monitor = setInterval(checkMemory, 150);
+    const page = await browser.newPage();
+    await page.setJavaScriptEnabled(false);
+    await page.setOfflineMode(true);
+    await page.setContent(html);
+    const pdf = await page.pdf({ format: "A4", timeout });
+    signal.throwIfAborted();
+    if (pdf.length > 16 * 1024 * 1024) throw Error("PDF too large");
+    return Buffer.from(pdf);
+  } catch (error) {
+    throw signal.reason ?? error;
+  } finally {
+    clearInterval(monitor);
+    clearTimeout(deadline);
+    await worker.terminate();
+    await browser?.close();
+  }
+}
