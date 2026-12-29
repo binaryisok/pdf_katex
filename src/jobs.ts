@@ -1,4 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
+export const DAY_MS = 86_400_000;
+export function retentionDays(value = "90") {
+  const days = Number(value);
+  if (!/^\d+$/.test(value) || days < 1 || !Number.isSafeInteger(days * DAY_MS))
+    throw Error("Invalid RETENTION_DAYS");
+  return days;
+}
+
 type Job = {
   input: string;
   id: string;
@@ -11,7 +19,7 @@ type Job = {
 export class Jobs {
   private ids = new Map<string, string>();
   private failures = new Map<string, string>();
-  private cache = new Map<string, Buffer>();
+  private cache = new Map<string, { pdf: Buffer; createdAt: number }>();
   private bytes = 0;
   private pending = new Map<string, Promise<Buffer>>();
   private queue: Job[] = [];
@@ -30,9 +38,38 @@ export class Jobs {
     private wait = 10000,
     private limit = 8,
     private capacity = 1,
+    private readonly days = retentionDays(),
   ) {
     if (!Number.isInteger(capacity) || capacity < 1 || capacity > 8)
       throw Error("Invalid POOL_SIZE");
+  }
+  private remove(id: string) {
+    this.bytes -= this.cache.get(id)!.pdf.length;
+    this.cache.delete(id);
+    this.ids.delete(id);
+  }
+  private fresh(id: string) {
+    const entry = this.cache.get(id);
+    if (entry && entry.createdAt < Date.now() - this.days * DAY_MS) {
+      this.remove(id);
+      console.log(JSON.stringify({ expiredRenders: 1 }));
+      return;
+    }
+    return entry;
+  }
+  purge() {
+    const cutoff = Date.now() - this.days * DAY_MS;
+    let expiredRenders = 0;
+    for (const [id, entry] of this.cache) {
+      if (entry.createdAt < cutoff) {
+        this.remove(id);
+        expiredRenders++;
+      }
+    }
+    console.log(JSON.stringify({ expiredRenders }));
+  }
+  schedulePurge() {
+    return setInterval(() => this.purge(), DAY_MS).unref();
   }
   state = () => ({
     ready: this.ready,
@@ -45,7 +82,8 @@ export class Jobs {
     if (failure) return { id: uuid, kind: "render", status: "failed", failure };
     for (const [id, value] of this.ids) {
       if (value !== uuid) continue;
-      const pdf = this.cache.get(id);
+      const pdf = this.fresh(id)?.pdf;
+      if (!pdf && !this.pending.has(id)) return;
       const status = pdf
         ? "succeeded"
         : this.queue.some((job) => job.id === id)
@@ -99,12 +137,12 @@ export class Jobs {
       .update(input)
       .digest("hex");
     this.requests++;
-    const cached = this.cache.get(id);
+    const cached = this.fresh(id);
     if (cached) {
       this.hits++;
       this.cache.delete(id);
       this.cache.set(id, cached);
-      return { id, work: Promise.resolve(cached) };
+      return { id, work: Promise.resolve(cached.pdf) };
     }
     let work = this.pending.get(id);
     if (!work) {
@@ -146,11 +184,12 @@ export class Jobs {
       if (pdf.length <= this.budget) {
         while (this.bytes + pdf.length > this.budget) {
           const oldest = this.cache.keys().next().value!;
-          this.bytes -= this.cache.get(oldest)!.length;
-          this.cache.delete(oldest);
-          this.ids.delete(oldest);
+          this.remove(oldest);
         }
-        this.cache.set(job.id, Buffer.from(pdf));
+        this.cache.set(job.id, {
+          pdf: Buffer.from(pdf),
+          createdAt: Date.now(),
+        });
         this.bytes += pdf.length;
       } else this.fail(job.id, Error("PDF too large"));
       job.resolve(pdf);

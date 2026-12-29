@@ -1,7 +1,7 @@
 import { routes } from "./routes.js";
 import { app, config } from "./app.js";
 import { render, BrowserStats } from "./browser.js";
-import { Jobs } from "./jobs.js";
+import { Jobs, retentionDays } from "./jobs.js";
 const port = config(process.env);
 const lifecycle = new BrowserStats();
 const jobs = new Jobs(
@@ -10,10 +10,12 @@ const jobs = new Jobs(
   undefined,
   undefined,
   Number(process.env.POOL_SIZE ?? 1),
+  retentionDays(process.env.RETENTION_DAYS),
 );
 const probe = await render("$x^2$");
 if (probe.toString("ascii", 0, 5) !== "%PDF-")
   throw Error("Browser probe failed");
+const purgeTimer = jobs.schedulePurge();
 const server = app(() => ({
   ...jobs.state(),
   browserRestarts: lifecycle.restarts,
@@ -23,6 +25,7 @@ const server = app(() => ({
   .listen(port);
 for (const event of ["SIGTERM", "SIGINT"])
   process.once(event, () => {
+    clearInterval(purgeTimer);
     const watchdog = setTimeout(() => process.exit(1), 30000).unref();
     void jobs.drain().then(() => server.close(() => clearTimeout(watchdog)));
   });

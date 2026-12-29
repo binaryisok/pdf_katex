@@ -137,3 +137,12 @@ Reapply the previous policy separately during rollback.
   both Debian packages when security updates land. If apt retires a
   pin, select an available patched Bookworm version and rerun CI.
   Redeploy a previously tested image by SHA for immediate recovery.
+
+## Render retention
+
+Set RETENTION_DAYS to a positive whole number of days (default 90).
+Each replica purges PDFs and their job IDs every 24 hours from startup.
+Reads also expire entries older than the window. Hits never extend it.
+Each sweep and each on-access deletion logs only the expiredRenders count.
+PDFs live entirely in memory. There are no render files to unlink or retry,
+and the purge leaves Chromium's temporary profiles alone.
