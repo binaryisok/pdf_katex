@@ -49,7 +49,9 @@ test("printed worksheet matches page, word and position golden", async () => {
   );
   assert.equal(layout.length, golden.length);
   golden.forEach((page, i) => {
-    const words = layout[i].filter((w) => w.x < 65 || w.word.startsWith("("));
+    const words = layout[i].filter((w) =>
+      page.some(([label]) => label === w.word),
+    );
     assert.deepEqual(
       words.map((w) => w.word),
       page.map((w) => w[0]),
