@@ -4,6 +4,7 @@ type Job = {
   id: string;
   resolve: (pdf: Buffer) => void;
   reject: (err: unknown) => void;
+  expires: number;
   timer?: NodeJS.Timeout;
 };
 
@@ -14,6 +15,13 @@ export class Jobs {
   private bytes = 0;
   private pending = new Map<string, Promise<Buffer>>();
   private queue: Job[] = [];
+  private hits = 0;
+  private requests = 0;
+  cacheStats = () => ({
+    cacheHits: this.hits,
+    cacheRequests: this.requests,
+    cacheHitRatio: this.requests ? this.hits / this.requests : 0,
+  });
   private active = 0;
   private ready = true;
   constructor(
@@ -90,8 +98,10 @@ export class Jobs {
       .update("pdf-v1\0")
       .update(input)
       .digest("hex");
+    this.requests++;
     const cached = this.cache.get(id);
     if (cached) {
+      this.hits++;
       this.cache.delete(id);
       this.cache.set(id, cached);
       return { id, work: Promise.resolve(cached) };
@@ -106,6 +116,7 @@ export class Jobs {
       void work.catch(() => {}); // HTTP clients poll failures separately.
       this.pending.set(id, work);
       const job: Job = {
+        expires: performance.now() + this.wait,
         input,
         id,
         resolve: task.resolve,
@@ -130,6 +141,7 @@ export class Jobs {
     clearTimeout(job.timer);
     this.active++;
     try {
+      if (performance.now() >= job.expires) throw Error("Queue timeout");
       const pdf = await Promise.resolve().then(() => this.render(job.input));
       if (pdf.length <= this.budget) {
         while (this.bytes + pdf.length > this.budget) {

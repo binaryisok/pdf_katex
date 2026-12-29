@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { documentHtml } from "../src/document.js";
-import { render } from "../src/browser.js";
+import { render, BrowserStats } from "../src/browser.js";
 import { Jobs } from "../src/jobs.js";
 
 test("offline sanitized math", () => {
@@ -74,4 +74,42 @@ test("waiting jobs run in submission order after failure", async () => {
     jobs.submit("third"),
   ]);
   assert.deepEqual(order, ["first", "second", "third"]);
+});
+
+test("pathological pagination expires queued work, trips watchdog and recovers", async () => {
+  const pathological = "<br>".repeat(8192);
+  const lifecycle = new BrowserStats();
+  let peak = 0;
+  const jobs = new Jobs(
+    (input) =>
+      render(input, {
+        lifecycle,
+        memoryKB: input === pathological ? 65536 : 786432,
+        onSample: (kb) => {
+          peak = Math.max(peak, kb);
+        },
+      }),
+    undefined,
+    25,
+  );
+  const first = assert.rejects(
+    jobs.submit(pathological),
+    /Browser memory limit/,
+  );
+  const waiting = jobs.enqueue("waiting");
+  await Promise.all([
+    first,
+    assert.rejects(jobs.submit("waiting"), /Queue timeout/),
+  ]);
+  assert.equal(jobs.lookup(waiting.id)?.failure, "Queue timeout");
+  assert(peak > 65536);
+  assert.equal(jobs.state().queued, 0);
+  await jobs.submit("ok");
+  assert.equal(lifecycle.restarts, 1);
+  await jobs.submit("ok");
+  assert.deepEqual(jobs.cacheStats(), {
+    cacheRequests: 5,
+    cacheHits: 1,
+    cacheHitRatio: 0.2,
+  });
 });

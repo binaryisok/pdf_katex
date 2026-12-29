@@ -3,9 +3,25 @@ import { readFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import puppeteer, { type Browser } from "puppeteer-core";
 
+export class BrowserStats {
+  restarts = 0;
+  private lost = 0;
+  launched() {
+    if (this.lost) {
+      this.lost--;
+      this.restarts++;
+    }
+  }
+  failed() {
+    this.lost++;
+  }
+}
+
 export async function render(
   input: string,
   {
+    onSample = undefined as undefined | ((kb: number) => void),
+    lifecycle = new BrowserStats(),
     timeout = 15000,
     memoryKB = 786432,
     executablePath = process.env.CHROME_PATH || "/usr/bin/chromium",
@@ -31,6 +47,9 @@ export async function render(
     });
     browser = await puppeteer.launch({
       executablePath,
+      handleSIGINT: false,
+      handleSIGTERM: false,
+      handleSIGHUP: false,
       signal,
       timeout,
       args: [
@@ -38,7 +57,19 @@ export async function render(
         ...(process.env.CHROME_NO_SANDBOX === "1" ? ["--no-sandbox"] : []),
       ],
     });
+    lifecycle.launched();
     const pid = browser.process()!.pid!;
+    signal.addEventListener(
+      "abort",
+      () => {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          /* Already exited. */
+        }
+      },
+      { once: true },
+    );
     // Puppeteer launches a separate Linux process group for Chromium.
     function checkMemory() {
       try {
@@ -61,6 +92,7 @@ export async function render(
           }
           total += charge;
         }
+        onSample?.(total);
         if (!total || total > memoryKB)
           controller.abort(Error("Browser memory limit"));
       } catch {
@@ -74,11 +106,17 @@ export async function render(
     await page.setJavaScriptEnabled(false);
     await page.setOfflineMode(true);
     await page.setContent(html);
+    checkMemory();
+    signal.throwIfAborted();
     const pdf = await page.pdf({ format: "A4", timeout });
+    checkMemory();
     signal.throwIfAborted();
     if (pdf.length > 16 * 1024 * 1024) throw Error("PDF too large");
     return Buffer.from(pdf);
   } catch (error) {
+    if (browser) {
+      lifecycle.failed();
+    }
     throw signal.reason ?? error;
   } finally {
     clearInterval(monitor);
