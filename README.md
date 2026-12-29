@@ -60,3 +60,6 @@ negotiation and service key semantics are provisional pending backend publicatio
 `a9da1aba080e432e8949b57d437400679dc58535`. CI compares them with main and
 flags newly published render routes for reconciliation. To inspect a proposed
 update run `node contracts/check.mjs openapi.json --print`.
+
+See the [load baseline](docs/load.md) and [runbook](docs/runbook.md)
+for health counters, sizing, GHCR releases, deployment and recovery.

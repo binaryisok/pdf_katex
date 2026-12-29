@@ -29,3 +29,42 @@ launches after a post-launch render failure. Normal fresh launches are free
 of this count. cacheHitRatio is cacheHits divided by cacheRequests (zero
 initially). All valid open-pool lookups count, including pending duplicates
 and saturated misses. The boot probe bypasses the cache.
+
+## Release and deploy
+
+Each green main push publishes the smoke-tested Linux amd64 image to
+GHCR as `ghcr.io/binaryisok/pdf_katex:sha-<full commit>`. Check the
+Publish tested image step for the registry digest and record it with
+the previous working SHA. Never promote a failed run.
+
+Use a namespace restricted to the backend with encrypted transport,
+GHCR pull credentials on the service account if private, and nodes that
+support sandboxed Chromium (including Linux namespaces). Keep sandboxing
+enabled. Provision Secret `pdf-katex` key `AUTH_KEY` from the backend's
+secret manager. The manifest runs one replica because jobs are local.
+Recreate causes brief downtime. Pause submissions and drain before upgrades.
+
+From the checked-out release commit with kubectl targeting staging:
+
+```sh
+sha=$(git rev-parse HEAD)
+sed "s/RELEASE_SHA/$sha/" deploy/renderer.yaml | kubectl apply -f -
+kubectl rollout status deployment/pdf-katex --timeout=120s
+kubectl port-forward service/pdf-katex 13000:3000
+```
+
+In another terminal with AUTH_KEY injected, run
+`node scripts/smoke.mjs http://127.0.0.1:13000`. This creates a unique
+job and verifies auth, polling, download and cache metrics. The destructive
+drain check runs only in the disposable CI container. Confirm the staging
+backend can submit and retrieve a worksheet before production promotion.
+The render contract remains provisional. Repeat the rollout and smoke
+with the same SHA in production.
+
+For rollback pause submissions, run
+`kubectl rollout undo deployment/pdf-katex`, wait for rollout and repeat
+the smoke. If history is unavailable apply the prior release manifest
+with its recorded SHA. For key rotation pause and drain, update the Secret
+and backend credential together, run
+`kubectl rollout restart deployment/pdf-katex`, check readiness and smoke
+before resuming. Deployment rollback does not revert Secret values.
