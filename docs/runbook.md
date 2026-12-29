@@ -6,7 +6,7 @@ The image includes Chromium, its sandbox, fonts and procps. For a Linux
 host install these alongside Node 22.18+ and set `CHROME_PATH` if Chrome
 is outside `/usr/bin/chromium`. puppeteer-core uses that executable.
 Run as a non-root user with writable temporary and home directories.
-Supply a nonblank `AUTH_KEY`. Before listening the service renders a
+Supply nonblank `AUTH_KEY` and `PDF_HMAC_SECRET`. Before listening the service renders a
 probe PDF. If startup fails, check the executable and shared libraries
 with `"${CHROME_PATH:-/usr/bin/chromium}" --version` as the service user,
 then check sandbox permissions and memory limits. Reserve
@@ -77,8 +77,11 @@ health response before publishing release notes with the digest.
 Use a namespace restricted to the backend with encrypted transport,
 GHCR pull credentials on the service account if private, and nodes that
 support sandboxed Chromium (including Linux namespaces). Keep sandboxing
-enabled. Provision Secret `pdf-katex` key `AUTH_KEY` from the backend's
-secret manager. The manifest runs one replica because jobs are local.
+enabled. Provision Secret `pdf-katex` keys `AUTH_KEY` (backend `PDF_AUTH_KEY`)
+and `PDF_HMAC_SECRET` from the backend's secret manager. Synchronize
+clocks and verify the proxy preserves X-Timestamp, X-Nonce, X-Signature,
+Authorization, the original path and the exact body. See the
+[deployment prerequisites](../README.md#deployment-and-monitoring). The manifest runs one replica because jobs are local.
 Recreate causes brief downtime. Pause submissions and drain before upgrades.
 
 From the checked-out release commit with kubectl targeting staging:
@@ -90,7 +93,7 @@ kubectl rollout status deployment/pdf-katex --timeout=120s
 kubectl port-forward service/pdf-katex 13000:3000
 ```
 
-In another terminal with AUTH_KEY injected, run
+In another terminal with AUTH_KEY and PDF_HMAC_SECRET injected, run
 `node scripts/smoke.mjs http://127.0.0.1:13000`. This creates a unique
 job and verifies auth, polling, download and cache metrics. The destructive
 drain check runs only in the disposable CI container. Confirm the staging

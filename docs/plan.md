@@ -6,9 +6,17 @@
 2. Bounded HTML (32 KiB), body (200 KiB), Chromium slots (1–8), queue (8), and output (50 A4 pages, 16 MiB). Full queue returns 429 with Retry-After. Drain returns 503.
 3. Daily purge and read-time expiry use creation time. Enforced a 90-day maximum and tested exact cutoff, idempotence and deletion counts.
 4. GET /metrics reports actual render outcomes and pool gauges. GET /ready reports pool state and returns 503 during drain. Kubernetes probes use it.
-5. Pending operator documentation.
+5. README and runbook cover signing, retries, limits, retention, probes and deployment.
 
-## Milestones and file map
+## Release verification
+
+Run `npm run check` and the signed smoke client. CI verifies the shared
+contract, hardened container, drain and image publication. Promote only
+after green CI and an end-to-end signed backend submission, poll and download.
+The current backend Compose gateway needs the forwarding change in item 1
+and the renderer needs both secrets. Keep the prior image until then.
+
+## Original milestones and file map
 
 ### M0 — service foundation
 
@@ -34,7 +42,7 @@ Chromium PDF output, failed browser launch and resource limits.
 
 ### M2 — bounded scheduling and reuse
 
-Implement src/pool.ts and connect live state in src/main.ts. Use bounded FIFO
+Implement src/jobs.ts and connect live state in src/main.ts. Use bounded FIFO
 admission, queue expiration, single-flight rendering and a byte-bounded LRU
 indexed by versioned SHA-256 of exact input. Keep results process-local.
 Drain on shutdown. Test ordering, saturation, expiry, failure recovery,
@@ -61,7 +69,7 @@ under container limits. Record throughput and peak memory in docs/load.md.
 
 ### M5 — operational release
 
-Add src/metrics.ts, docs/runbook.md and deployment examples with resource
+Add metrics in src/app.ts, docs/runbook.md and deployment examples with resource
 budgets, readiness, shutdown, key rotation and rollback. Test redaction,
 metrics cardinality, termination under load, cold start and backend staging
 compatibility. Gate promotion on green CI and smoke results.
@@ -77,7 +85,7 @@ compatibility. Gate promotion on green CI and smoke results.
   Bound inputs and expansion and maintain representative print fixtures.
 - Cache memory and stale output can grow. Bound bytes, version keys and clear
   on restart. Replicas may repeat work. Revisit shared storage only if needed.
-- Backend contract delays block M3. Recheck upstream before implementing it.
+- Track backend contract changes in CI. Review any new render route before release.
 
 ## Commit order
 

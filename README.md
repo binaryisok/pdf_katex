@@ -9,8 +9,8 @@ See AGENTS.md for the rules agents follow here, and docs/plan.md for the milesto
 ## Local operation
 
 Use Node 22.18+ on Linux with Chromium, procps and poppler-utils (for PDF tests). Run
-`npm install --no-audit --no-fund` and `npm run check`. Supply a nonblank
-`AUTH_KEY` through the environment and run `npm start` after building.
+`npm install --no-audit --no-fund` and `npm run check`. Supply nonblank
+`AUTH_KEY` and `PDF_HMAC_SECRET` through the environment and run `npm start` after building.
 `PORT` defaults to 3000 and `CHROME_PATH` to /usr/bin/chromium.
 The process prints a probe PDF in memory before opening GET /health.
 Run containers with a hard memory cap and support for the Chrome sandbox.
@@ -30,10 +30,22 @@ to stop admission and wait for accepted work.
 
 ## Render HTTP API
 
-Use `Authorization: Bearer <AUTH_KEY>` for both routes. The service treats the
-key as an opaque secret. Use TLS between hosts.
+Every submission, poll and download requires `Authorization: Bearer <AUTH_KEY>`
+and a fresh signature. Use TLS between hosts. Match the backend's
+[sign function](https://github.com/binaryisok/website_backend/blob/04748d72ac981ce565800418688ba5472def0d27/src/clients/services.ts)
+with no owner argument. Send these headers on every attempt, including retries.
 
-- POST /v1/renders accepts application/json with exactly one field, for
+- `X-Timestamp` is Unix time in seconds, within 60 seconds of the renderer.
+- `X-Nonce` is a fresh lowercase UUID. Each process tracks up to 10,000
+  nonces until their signed timestamps expire and rejects replays.
+- `X-Signature` is lowercase hex HMAC-SHA256 keyed by `PDF_HMAC_SECRET`.
+  Sign the uppercase method, original path including query, timestamp,
+  nonce and exact body bytes, separated by single LF bytes. For GET the
+  empty body leaves a final LF. See [the signed smoke client](scripts/smoke.mjs).
+
+### Routes
+
+- POST /v1/renders accepts uncompressed UTF-8 application/json (200 KiB body, 32 KiB HTML) with exactly one field, for
   example `{"html":"<p>Solve $x^2=9$.</p>"}`. It returns 202, a Location header
   and a JSON object with a UUID `id`, `kind` of `render` and `status`.
   Identical HTML returns the same job while pending or cached.
@@ -42,12 +54,41 @@ key as an opaque secret. Use TLS between hosts.
   `failure` message. Resubmit to retry. Once successful, request the same
   URL with `Accept: application/pdf` to download the bytes.
 - Invalid input returns 400, invalid credentials 401, missing jobs 404,
-  oversized input 413, unsupported media 415 and saturation 503.
+  oversized input 413 and unsupported media 415. When all slots and eight
+  queue positions are occupied, new distinct jobs receive 429 with
+  `Retry-After: 1`. Wait at least one second before retrying. During drain,
+  submissions receive 503. Jobs exceeding 50 A4 pages or 16 MiB fail
+  asynchronously. The renderer never returns a truncated document.
   Results are local to the process. Use sticky routing. Restart or LRU
   eviction invalidates IDs. Only the last 256 failures are retained.
 
-GET /health is public and returns `pool` with `ready`, `active`, `queued` and
-`capacity`. POOL_SIZE controls concurrency (1 through 8, default 1).
+The in-memory cache expires PDFs and IDs older than `RETENTION_DAYS`
+(1–90, default 90) at read time and on daily sweeps. Cache hits preserve
+creation time. Copies downloaded elsewhere require their own retention policy.
+
+### Deployment and monitoring
+
+Map backend `PDF_AUTH_KEY` to renderer `AUTH_KEY` and provide the same
+`PDF_HMAC_SECRET` to both processes. Startup fails if either key is missing.
+**Before upgrading the Compose lane**, provide the signing secret to the
+renderer and ensure `pdf_gateway` forwards all three signing headers with
+the original target and body. The gateway at backend revision `04748d7`
+strips these headers. Alternatively route the backend directly to the
+private renderer. Verify the complete backend path before promoting.
+
+Keep the following unauthenticated endpoints on a private network.
+
+- `GET /ready` and `GET /health` return JSON `pool` with `ready`, `active`,
+  `queued`, `capacity`, browser restarts and cache statistics. After the
+  startup print succeeds they return 200, including under load so existing
+  jobs remain reachable. They return 503 during drain.
+- `GET /metrics` exposes Prometheus counters `pdf_renders_total` by
+  `status` (succeeded or failed) and gauges `pdf_render_queue_depth`,
+  `pdf_render_active` and `pdf_render_capacity`. Counters reset on restart
+  and count actual renderer calls, excluding the startup probe, cache hits,
+  coalesced duplicates and work that never started.
+
+`POOL_SIZE` controls concurrency (1 through 8, default 1).
 Allow memory for each concurrent browser and worker plus Node and the cache.
 The watchdog samples Chromium memory. Use a container limit for hard enforcement.
 
