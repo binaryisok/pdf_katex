@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Renders question HTML with inline KaTeX to PDF. Called only by website_backend. Source: TotalEducationn/pdf_katex (read-only).",
   "scripts": {
-    "test": "npm run build && node --test dist/test/*.test.js",
+    "test": "npm run build && node --test --test-concurrency=1 dist/test/*.test.js",
     "build": "tsc",
     "start": "node dist/src/main.js",
     "lint": "eslint src test",
