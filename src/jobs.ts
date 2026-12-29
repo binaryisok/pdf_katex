@@ -1,3 +1,4 @@
+import { MAX_HTML_BYTES } from "./limits.js";
 import { createHash, randomUUID } from "node:crypto";
 export const DAY_MS = 86_400_000;
 export function retentionDays(value = "90") {
@@ -110,6 +111,8 @@ export class Jobs {
         "Browser memory limit",
         "Invalid math",
         "Math limit",
+        "Page limit exceeded",
+        "PDF too large",
       ].includes(message)
         ? message
         : "Render failed",
@@ -129,7 +132,7 @@ export class Jobs {
     if (!this.ready) throw Error("Closed");
     if (
       !input.trim() ||
-      Buffer.byteLength(input) > 32768 ||
+      Buffer.byteLength(input) > MAX_HTML_BYTES ||
       !input.isWellFormed()
     )
       throw Error("Invalid markup");

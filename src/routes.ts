@@ -1,3 +1,4 @@
+import { MAX_HTML_BYTES } from "./limits.js";
 import { verifier } from "./auth.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import express, { type Response, type ErrorRequestHandler } from "express";
@@ -12,6 +13,7 @@ const codes = {
   404: "NOT_FOUND",
   413: "PAYLOAD_TOO_LARGE",
   415: "UNSUPPORTED_MEDIA_TYPE",
+  429: "CONFLICT",
   500: "INTERNAL_ERROR",
   503: "INTERNAL_ERROR",
 };
@@ -57,7 +59,7 @@ export function routes(jobs: Jobs, key: string, secret: string) {
       const html = body?.html;
       if (typeof html !== "string" || Object.keys(body).length !== 1)
         return error(res, 400, "Expected html");
-      if (Buffer.byteLength(html) > 32768)
+      if (Buffer.byteLength(html) > MAX_HTML_BYTES)
         return error(res, 413, "Markup too large");
       try {
         const job = jobs.enqueue(html, res.get("x-request-id"));
@@ -69,8 +71,11 @@ export function routes(jobs: Jobs, key: string, secret: string) {
         if (err instanceof Error) {
           if (err.message === "Invalid markup")
             return error(res, 400, err.message);
-          if (["Closed", "Queue full"].includes(err.message))
-            return error(res, 503, "Renderer busy");
+          if (err.message === "Queue full") {
+            res.set("Retry-After", "1");
+            return error(res, 429, "Render queue full");
+          }
+          if (err.message === "Closed") return error(res, 503, "Renderer busy");
         }
         throw err;
       }

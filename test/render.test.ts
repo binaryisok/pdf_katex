@@ -176,3 +176,16 @@ test(
     assert.equal(jobs.state().active, 0);
   },
 );
+
+test("overlong documents fail without caching a partial PDF", async () => {
+  const jobs = new Jobs(render);
+  const input = "<br>".repeat(8000);
+  const job = jobs.enqueue(input);
+  await assert.rejects(jobs.submit(input), /Page limit exceeded/);
+  assert.deepEqual(jobs.lookup(job.id, true), {
+    id: job.id,
+    kind: "render",
+    status: "failed",
+    failure: "Page limit exceeded",
+  });
+});

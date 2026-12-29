@@ -1,3 +1,5 @@
+import { PDFDocument } from "pdf-lib";
+import { MAX_PAGES } from "./limits.js";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
@@ -108,10 +110,18 @@ export async function render(
     await page.setContent(html);
     checkMemory();
     signal.throwIfAborted();
-    const pdf = await page.pdf({ format: "A4", timeout });
+    // Print one overflow page to detect excess without returning a truncated PDF.
+    const pdf = await page.pdf({
+      format: "A4",
+      pageRanges: `1-${MAX_PAGES + 1}`,
+      timeout,
+    });
     checkMemory();
     signal.throwIfAborted();
     if (pdf.length > 16 * 1024 * 1024) throw Error("PDF too large");
+    const document = await PDFDocument.load(pdf, { updateMetadata: false });
+    signal.throwIfAborted();
+    if (document.getPageCount() > MAX_PAGES) throw Error("Page limit exceeded");
     return Buffer.from(pdf);
   } catch (error) {
     if (browser) {

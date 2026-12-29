@@ -1,3 +1,4 @@
+import { MAX_HTML_BYTES } from "./limits.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -15,7 +16,7 @@ const css = readFileSync(path, "utf8").replace(
 );
 
 export function documentHtml(input: string) {
-  if (!input.trim() || Buffer.byteLength(input) > 32768)
+  if (!input.trim() || Buffer.byteLength(input) > MAX_HTML_BYTES)
     throw Error("Invalid markup");
   let count = 0,
     size = 0;

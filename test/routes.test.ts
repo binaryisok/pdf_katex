@@ -124,7 +124,10 @@ test("capacity, queue pressure, failure polling and retry", async (t) => {
   assert.deepEqual(await (await fetch(new URL("/health", base))).json(), {
     pool: { ready: true, active: 2, queued: 1, capacity: 2 },
   });
-  await checkError(await create("d"), 503);
+  const rejected = await create("d");
+  await checkError(rejected, 429);
+  assert.equal(rejected.headers.get("retry-after"), "1");
+  assert.equal(jobs.state().queued, 1);
   assert.equal((await (await create("a")).json()).id, first.id);
   task.reject(Error("Render timeout"));
   const result = await (await get(first.id)).json();
