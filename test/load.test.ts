@@ -7,6 +7,9 @@ test(
   "100 distinct questions through two Chromium slots",
   { timeout: 300000 },
   async () => {
+    // Production verifies Chromium before admitting any concurrent requests.
+    const probe = await render("$x^2$");
+    assert.equal(probe.toString("ascii", 0, 5), "%PDF-");
     let calls = 0;
     const jobs = new Jobs(
       async (input) => {
@@ -32,7 +35,7 @@ test(
         assert(jobs.state().active <= 2);
       }
     }
-    await Promise.all(Array.from({ length: 4 }, client));
+    await Promise.all(Array.from({ length: jobs.state().capacity }, client));
     assert.equal(calls, 100);
     assert.equal(jobs.state().active, 0);
   },
