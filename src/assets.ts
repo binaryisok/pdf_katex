@@ -20,7 +20,7 @@ export function wrapBody(body: string) {
   css ??= loadCss();
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><style>${css}body{overflow-wrap:anywhere} @page{margin:16mm}
 section{page:worksheet}
-@page worksheet{ @top-left{content:"JEE Practice";font:bold 10pt Arial,sans-serif} @bottom-right{content:"Page " counter(page) " of " counter(pages);font:10pt Arial,sans-serif} }
+@page worksheet{ @top-left{content:"JEE Practice";font:bold 10pt Arial,sans-serif} @bottom-left{content:"Page " counter(page) " of " counter(pages);font:10pt Arial,sans-serif} }
 section{font:12pt/1.5 Arial,sans-serif;color:#171717}
 section h1,section h2{font-size:19pt;border-bottom:1pt solid;padding-bottom:3mm;margin:0 0 6mm;break-after:avoid}
 section h2{break-before:page}
