@@ -1,3 +1,4 @@
+import { worksheet } from "./worksheet.js";
 import { MAX_HTML_BYTES } from "./limits.js";
 import { verifier } from "./auth.js";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -56,8 +57,18 @@ export function routes(jobs: Jobs, key: string, secret: string) {
       } catch {
         return error(res, 400, "Malformed request");
       }
-      const html = body?.html;
-      if (typeof html !== "string" || Object.keys(body).length !== 1)
+      let html = body?.html;
+      if (html === undefined) {
+        try {
+          html = worksheet(
+            body?.worksheet !== undefined && Object.keys(body).length === 1
+              ? body.worksheet
+              : body,
+          );
+        } catch {
+          return error(res, 400, "Invalid worksheet");
+        }
+      } else if (typeof html !== "string" || Object.keys(body).length !== 1)
         return error(res, 400, "Expected html");
       if (Buffer.byteLength(html) > MAX_HTML_BYTES)
         return error(res, 413, "Markup too large");

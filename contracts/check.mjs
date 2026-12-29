@@ -14,8 +14,13 @@ const contract = {
   ),
 };
 // Optional worksheet output is private to that job type. Keep checking required fields.
-if (contract.job.properties.kind.enum?.join() === "worksheet")
+if (contract.job.properties.kind.enum?.join() === "worksheet") {
+  contract.worksheet =
+    api.paths["/v1/jobs/{id}"].get.responses[200].content[
+      "application/vnd.study.worksheet+json"
+    ].schema.properties.result;
   delete contract.job.properties.result;
+}
 if (process.argv.includes("--print"))
   console.log(JSON.stringify(contract, null, 2));
 else

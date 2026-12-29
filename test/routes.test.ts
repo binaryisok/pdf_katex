@@ -286,3 +286,29 @@ test("readiness and metrics follow queue, deduplication, failures and drain", as
   assert.match(idle, /^pdf_renders_total\{status="succeeded"\} 1$/m);
   assert.match(idle, /^pdf_renders_total\{status="failed"\} 1$/m);
 });
+test("signed backend worksheet and optional choices", async (t) => {
+  const { post } = await fixture(
+    t,
+    new Jobs(async (input) => Buffer.from(input)),
+  );
+  const sheet = {
+    topic: "Quadratics",
+    questions: [{ prompt: "Solve x² = 4.", answer: "±2" }],
+  };
+  const first = await post(JSON.stringify(sheet));
+  assert.equal(first.status, 202);
+  assert.equal(
+    (await (await post(JSON.stringify({ worksheet: sheet }))).json()).id,
+    (await first.json()).id,
+  );
+  for (const options of [["only"], [1, 2], null])
+    await checkError(
+      await post(
+        JSON.stringify({
+          ...sheet,
+          questions: [{ prompt: "Choose", options }],
+        }),
+      ),
+      400,
+    );
+});
