@@ -1,6 +1,14 @@
 # Changelog
 
-## 2026-12-29 · M4 and M5
+## v1.0.0 — 2026-12-29
+
+First operational release for website_backend.
+
+- Render sanitized question HTML and offline KaTeX with Chromium.
+- Submit, poll and download PDFs through the authenticated, provisional
+  `/v1/renders` API. Identical requests share work and cached results.
+- Bound admission, render time and browser memory. Verify Chrome at boot.
+- Promote the tested GHCR image by digest and smoke test the version tag.
 
 - Added queue deadline checks at dispatch, browser recovery and cache
   counters on GET /health, and bounded shutdown on SIGTERM and SIGINT.

@@ -1,11 +1,29 @@
 # Operating pdf_katex
 
-Start with POOL_SIZE=1 and 1536 MiB. Budget at least 1 GiB per slot
+## Chrome dependency and startup
+
+The image includes Chromium, its sandbox, fonts and procps. For a Linux
+host install these alongside Node 22.18+ and set `CHROME_PATH` if Chrome
+is outside `/usr/bin/chromium`. puppeteer-core uses that executable.
+Run as a non-root user with writable temporary and home directories.
+Supply a nonblank `AUTH_KEY`. Before listening the service renders a
+probe PDF. If startup fails, check the executable and shared libraries
+with `"${CHROME_PATH:-/usr/bin/chromium}" --version` as the service user,
+then check sandbox permissions and memory limits. Reserve
+`CHROME_NO_SANDBOX=1` for isolated CI.
+
+## Pool sizing
+
+Each active slot launches a fresh browser. Start with `POOL_SIZE=1` and 1536 MiB. Budget at least 1 GiB per slot
 (768 MiB sampled browser cap, 96 MiB worker old space plus overhead)
 and 512 MiB shared headroom. Load test before increasing to 2–8.
 Enforce a container memory limit. See [measurements](load.md).
 
-## Stuck Chrome
+Increase by one slot when the queue stays busy at full capacity and
+CPU and memory allow it. For two slots budget at least 2560 MiB.
+Check peak memory and render latency under representative load.
+
+## When a render hangs
 
 1. Poll GET /health twice 15 seconds apart. Check pool.active against
    capacity, queued (maximum eight) and browserRestarts. Compare job status
@@ -24,6 +42,21 @@ Enforce a container memory limit. See [measurements](load.md).
    Reduce pool size for memory pressure. For repeated crashes isolate the
    offending input and roll back if failures coincide with an image change.
 
+## Check the cache hit ratio
+
+With the service or port forward on localhost, run:
+
+```sh
+curl -fsS http://127.0.0.1:13000/health |
+  jq '.pool | {cacheHits, cacheRequests, cacheHitRatio}'
+```
+
+Use port 3000 for a direct connection. A ratio of 0.75 means 75% hits.
+For a time window divide the increase in hits by the increase in
+requests on the same replica. Skip windows with no requests or a restart.
+If reuse drops, check for restarts, changes in exact HTML and eviction
+from the 16 MiB cache.
+
 Health counters reset on process start. browserRestarts counts replacement
 launches after a post-launch render failure. Normal fresh launches are free
 of this count. cacheHitRatio is cacheHits divided by cacheRequests (zero
@@ -36,6 +69,10 @@ Each green main push publishes the smoke-tested Linux amd64 image to
 GHCR as `ghcr.io/binaryisok/pdf_katex:sha-<full commit>`. Check the
 Publish tested image step for the registry digest and record it with
 the previous working SHA. Never promote a failed run.
+After main CI succeeds, push the release tag on that exact commit.
+The version tag workflow copies the SHA manifest, pulls the version
+tag and runs the container tests. Verify matching digests and a successful
+health response before publishing release notes with the digest.
 
 Use a namespace restricted to the backend with encrypted transport,
 GHCR pull credentials on the service account if private, and nodes that
