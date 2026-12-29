@@ -59,7 +59,19 @@ assert(
     after.cacheHitRatio <= 1,
 );
 if (process.argv[3] === "--ci-drain") {
-  assert.equal(base.hostname, "127.0.0.1");
+  assert.equal(
+    base.hostname,
+    execFileSync(
+      "docker",
+      [
+        "inspect",
+        "-f",
+        "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+        "probe",
+      ],
+      { encoding: "utf8" },
+    ).trim(),
+  );
   assert.equal((await submit("<br>".repeat(8000) + nonce)).status, "running");
   execFileSync("docker", ["kill", "--signal=TERM", "probe"]);
   const draining = await health(503);

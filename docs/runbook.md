@@ -105,3 +105,35 @@ with its recorded SHA. For key rotation pause and drain, update the Secret
 and backend credential together, run
 `kubectl rollout restart deployment/pdf-katex`, check readiness and smoke
 before resuming. Deployment rollback does not revert Secret values.
+
+## Container isolation and escape hatches
+
+Before rollout, verify the CNI enforces NetworkPolicy and check
+`kubectl get pods -l app=website-backend --show-labels` in the renderer
+namespace. The policy permits new connections only to those pods on any
+port. Replies to incoming requests work without an egress rule. Rendering
+needs no DNS or internet access. Check overlapping policies with
+`kubectl get networkpolicy -o yaml` because allows are additive. If the
+backend moves, update the label and test together. For another namespace,
+add a namespaceSelector alongside podSelector in the **same** peer.
+Reapply the previous policy separately during rollback.
+
+- If Chromium fails at boot with namespace or sandbox errors, move to
+  nodes whose RuntimeDefault profile and kernel allow unprivileged user
+  namespaces. The setuid helper cannot elevate with this deployment.
+  Keep ALL capabilities dropped and seccomp enabled. Roll back if the
+  staging smoke fails. Never enable privileged mode or SYS_ADMIN.
+- On a disposable Linux Docker host, `bash scripts/container-test.sh`
+  runs the PDF and drain checks on an internal bridge with Docker's
+  default seccomp filter. It sets CHROME_NO_SANDBOX=1 because Docker
+  can block namespace creation. Keep this override confined to isolated
+  CI with synthetic inputs. Run the staging smoke above to verify the
+  actual cluster profile with Chromium sandboxing enabled.
+- HOME points to /tmp for profiles, cache and crash reports. If it fills,
+  inspect `kubectl exec deploy/pdf-katex -- df -h /tmp`. Drain and
+  replace the pod to clear it. Increase the Memory emptyDir size and
+  container memory budget together if needed. Keep the root read-only.
+- Refresh both Node digests together and update CHROMIUM_VERSION for
+  both Debian packages when security updates land. If apt retires a
+  pin, select an available patched Bookworm version and rerun CI.
+  Redeploy a previously tested image by SHA for immediate recovery.

@@ -1,3 +1,16 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pdf-katex-egress
+spec:
+  podSelector:
+    matchLabels: { app: pdf-katex }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: website-backend }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -14,15 +27,25 @@ spec:
     spec:
       terminationGracePeriodSeconds: 40
       automountServiceAccountToken: false
+      volumes:
+        - name: chrome-tmp
+          emptyDir: { medium: Memory, sizeLimit: 256Mi }
       containers:
         - name: renderer
           image: ghcr.io/binaryisok/pdf_katex:sha-RELEASE_SHA
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+            seccompProfile: { type: RuntimeDefault }
+          volumeMounts:
+            - { name: chrome-tmp, mountPath: /tmp }
           ports:
             - { name: http, containerPort: 3000 }
           env:
+            - { name: HOME, value: /tmp }
             - name: AUTH_KEY
               valueFrom:
                 secretKeyRef: { name: pdf-katex, key: AUTH_KEY }

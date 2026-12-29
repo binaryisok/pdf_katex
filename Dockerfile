@@ -1,12 +1,15 @@
-FROM node:22-bookworm-slim AS build
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
-FROM node:22-bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends chromium chromium-sandbox procps tini fonts-liberation && rm -rf /var/lib/apt/lists/*
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+ARG CHROMIUM_VERSION=156.0.8078.159-1~deb12u1
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    chromium=$CHROMIUM_VERSION chromium-sandbox=$CHROMIUM_VERSION \
+    procps tini fonts-liberation && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules node_modules
 COPY --from=build /app/dist/src dist/src
