@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { Worker } from "node:worker_threads";
 import puppeteer, { type Browser } from "puppeteer-core";
 
@@ -41,14 +42,24 @@ export async function render(
     // Puppeteer launches a separate Linux process group for Chromium.
     function checkMemory() {
       try {
-        const rows = execFileSync("ps", ["-eo", "pgid=,rss="], {
+        const rows = execFileSync("ps", ["-eo", "pgid=,pid=,rss="], {
           encoding: "utf8",
           timeout: 1000,
         });
         let total = 0;
         for (const row of rows.trim().split("\n")) {
-          const [group, rss] = row.trim().split(/\s+/).map(Number);
-          if (group === pid) total += rss;
+          const [group, child, rss] = row.trim().split(/\s+/).map(Number);
+          if (group !== pid) continue;
+          // Charge shared mappings proportionally when procfs permits it.
+          let charge = rss;
+          try {
+            const rollup = readFileSync(`/proc/${child}/smaps_rollup`, "utf8");
+            const match = /^Pss:\s+(\d+)/m.exec(rollup);
+            if (match) charge = Number(match[1]);
+          } catch {
+            // Sandboxed children may deny smaps access. Retain the RSS bound.
+          }
+          total += charge;
         }
         if (!total || total > memoryKB)
           controller.abort(Error("Browser memory limit"));

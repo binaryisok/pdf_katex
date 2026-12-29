@@ -24,7 +24,7 @@ PDF buffer named `pdf`. Input is limited to 32 KiB. Use $...$ or \\(...\\)
 for inline math and $$...$$ or \\[...\\] for display math within a text node.
 Malformed math rejects the job. The queue holds eight waiting jobs for up
 to ten seconds each. One render runs at a time with a 15 second deadline
-and a 768 MiB Chromium RSS watchdog. Identical pending jobs share work.
+and a 768 MiB Chromium PSS watchdog (RSS fallback). Identical pending jobs share work.
 The process caches up to 16 MiB of PDF bytes. Call `await jobs.drain()`
 to stop admission and wait for accepted work.
 
