@@ -24,8 +24,7 @@ const request = (path, options) => {
         .digest("hex"),
     };
   }
-  return;
-  fetch(new URL(path, base), { signal, redirect: "error", ...options });
+  return fetch(new URL(path, base), { signal, redirect: "error", ...options });
 };
 async function health(status = 200) {
   const res = await request("/health");
@@ -33,6 +32,11 @@ async function health(status = 200) {
   return (await res.json()).pool;
 }
 const before = await health();
+assert.equal((await request("/ready")).status, 200);
+assert.match(
+  await (await request("/metrics")).text(),
+  /^pdf_render_queue_depth \d+$/m,
+);
 assert(before.ready && before.capacity >= 1 && before.browserRestarts >= 0);
 assert.equal((await request("/v1/renders", { method: "POST" })).status, 401);
 const nonce = randomUUID();
