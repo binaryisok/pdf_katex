@@ -22,6 +22,7 @@ export class BrowserStats {
 export async function render(
   input: string,
   {
+    signal: external = undefined as AbortSignal | undefined,
     onSample = undefined as undefined | ((kb: number) => void),
     lifecycle = new BrowserStats(),
     timeout = 15000,
@@ -29,12 +30,15 @@ export async function render(
     executablePath = process.env.CHROME_PATH || "/usr/bin/chromium",
   } = {},
 ) {
+  external?.throwIfAborted();
   const worker = new Worker(new URL("./document.js", import.meta.url), {
     workerData: input,
     resourceLimits: { maxOldGenerationSizeMb: 96 },
   });
   const controller = new AbortController();
-  const signal = controller.signal;
+  const signal = external
+    ? AbortSignal.any([external, controller.signal])
+    : controller.signal;
   const deadline = setTimeout(
     () => controller.abort(Error("Render timeout")),
     timeout,
@@ -124,7 +128,7 @@ export async function render(
     if (document.getPageCount() > MAX_PAGES) throw Error("Page limit exceeded");
     return Buffer.from(pdf);
   } catch (error) {
-    if (browser) {
+    if (browser && !external?.aborted) {
       lifecycle.failed();
     }
     throw signal.reason ?? error;

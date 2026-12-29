@@ -10,6 +10,8 @@ export function retentionDays(value = String(MAX_RETENTION_DAYS)) {
 }
 
 type Job = {
+  controller: AbortController;
+  work: Promise<Buffer>;
   input: string;
   requestId: string | undefined;
   id: string;
@@ -24,7 +26,9 @@ export class Jobs {
   private failures = new Map<string, string>();
   private cache = new Map<string, { pdf: Buffer; createdAt: number }>();
   private bytes = 0;
-  private pending = new Map<string, Promise<Buffer>>();
+  private pending = new Map<string, Job>();
+  private canceled = new Set<string>();
+  private running = new Set<Job>();
   private queue: Job[] = [];
   private hits = 0;
   private requests = 0;
@@ -39,7 +43,10 @@ export class Jobs {
   private active = 0;
   private ready = true;
   constructor(
-    private render: (input: string) => Promise<Buffer>,
+    private render: (
+      input: string,
+      options: { signal: AbortSignal },
+    ) => Promise<Buffer>,
     private budget = 16 * 1024 * 1024,
     private wait = 10000,
     private limit = 8,
@@ -84,7 +91,31 @@ export class Jobs {
     queued: this.queue.length,
     capacity: this.capacity,
   });
+  cancel(uuid: string) {
+    const current = this.lookup(uuid);
+    if (!current || current.status === "canceled") return current;
+    for (const [id, job] of this.pending) {
+      if (this.ids.get(id) !== uuid) continue;
+      this.canceled.add(uuid);
+      if (this.canceled.size > 256)
+        this.canceled.delete(this.canceled.values().next().value!);
+      this.ids.delete(id);
+      this.pending.delete(id);
+      const index = this.queue.indexOf(job);
+      const reason = Error("Canceled");
+      if (index >= 0) {
+        this.queue.splice(index, 1);
+        clearTimeout(job.timer);
+        job.reject(reason);
+      }
+      job.controller.abort(reason);
+      return this.lookup(uuid);
+    }
+    throw Error("Already finished");
+  }
   lookup(uuid: string, download = false) {
+    if (this.canceled.has(uuid))
+      return { id: uuid, kind: "render", status: "canceled" };
     const failure = this.failures.get(uuid);
     if (failure) return { id: uuid, kind: "render", status: "failed", failure };
     for (const [id, value] of this.ids) {
@@ -153,7 +184,7 @@ export class Jobs {
       this.cache.set(id, cached);
       return { id, work: Promise.resolve(cached.pdf) };
     }
-    let work = this.pending.get(id);
+    let work = this.pending.get(id)?.work;
     if (!work) {
       if (this.active >= this.capacity && this.queue.length >= this.limit)
         throw Error("Queue full");
@@ -161,8 +192,10 @@ export class Jobs {
       work = task.promise;
       this.ids.set(id, randomUUID());
       void work.catch(() => {}); // HTTP clients poll failures separately.
-      this.pending.set(id, work);
+
       const job: Job = {
+        work,
+        controller: new AbortController(),
         expires: performance.now() + this.wait,
         input,
         requestId,
@@ -170,6 +203,7 @@ export class Jobs {
         resolve: task.resolve,
         reject: task.reject,
       };
+      this.pending.set(id, job);
       this.queue.push(job);
       job.timer = setTimeout(() => {
         this.queue.splice(this.queue.indexOf(job), 1);
@@ -182,14 +216,14 @@ export class Jobs {
     }
     return { id, work };
   }
-  private async renderJob({ input, requestId }: Job) {
+  private async renderJob({ input, requestId, controller: { signal } }: Job) {
     const start = performance.now();
     try {
-      const pdf = await this.render(input);
-      this.succeeded++;
+      signal.throwIfAborted();
+      const pdf = await this.render(input, { signal });
       return pdf;
     } catch (error) {
-      this.failed++;
+      if (!signal.aborted) this.failed++;
       throw error;
     } finally {
       if (requestId)
@@ -208,9 +242,12 @@ export class Jobs {
     if (!job) return;
     clearTimeout(job.timer);
     this.active++;
+    this.running.add(job);
     try {
       if (performance.now() >= job.expires) throw Error("Queue timeout");
       const pdf = await Promise.resolve().then(() => this.renderJob(job));
+      job.controller.signal.throwIfAborted();
+      this.succeeded++;
       if (pdf.length <= this.budget) {
         while (this.bytes + pdf.length > this.budget) {
           const oldest = this.cache.keys().next().value!;
@@ -224,16 +261,19 @@ export class Jobs {
       } else this.fail(job.id, Error("PDF too large"));
       job.resolve(pdf);
     } catch (error) {
-      this.fail(job.id, error);
-      job.reject(error);
+      if (!job.controller.signal.aborted) this.fail(job.id, error);
+      job.reject(job.controller.signal.reason ?? error);
     } finally {
-      this.pending.delete(job.id);
+      this.running.delete(job);
+      if (this.pending.get(job.id) === job) this.pending.delete(job.id);
       this.active--;
       void this.next();
     }
   }
   async drain() {
     this.ready = false;
-    await Promise.allSettled(this.pending.values());
+    await Promise.allSettled(
+      [...this.running, ...this.queue].map((job) => job.work),
+    );
   }
 }

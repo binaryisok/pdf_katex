@@ -189,3 +189,13 @@ test("overlong documents fail without caching a partial PDF", async () => {
     failure: "Page limit exceeded",
   });
 });
+test("cancel interrupts Chromium and releases the slot", async () => {
+  const controller = new AbortController();
+  await assert.rejects(
+    render("test", {
+      signal: controller.signal,
+      onSample: () => controller.abort(Error("Canceled")),
+    }),
+    /Canceled/,
+  );
+});

@@ -7,7 +7,7 @@ if (!process.env.PDF_HMAC_SECRET?.trim())
   throw Error("PDF_HMAC_SECRET required");
 const lifecycle = new BrowserStats();
 const jobs = new Jobs(
-  (input) => render(input, { lifecycle }),
+  (input, { signal }) => render(input, { lifecycle, signal }),
   undefined,
   undefined,
   undefined,

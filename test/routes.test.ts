@@ -312,3 +312,58 @@ test("signed backend worksheet and optional choices", async (t) => {
       400,
     );
 });
+test("signed status and cancellation stop queued and active jobs without poisoning retries", async (t) => {
+  const hold = Promise.withResolvers<Buffer>();
+  const calls: AbortSignal[] = [];
+  const jobs = new Jobs(async (input, { signal }) => {
+    calls.push(signal);
+    return calls.length === 1 ? hold.promise : Buffer.from(input);
+  });
+  t.after(() => hold.resolve(Buffer.from("late")));
+  const { get, create, base, sign, authorization } = await fixture(t, jobs);
+  const cancel = (id: string) =>
+    fetch(base + "/" + id, {
+      method: "DELETE",
+      headers: { authorization, ...sign("DELETE", "/v1/renders/" + id) },
+    });
+  const active = await (await create("first")).json();
+  const queued = await (await create("second")).json();
+  try {
+    await checkError(
+      await fetch(base + "/" + active.id, {
+        method: "DELETE",
+        headers: { authorization },
+      }),
+      401,
+    );
+    await checkError(await cancel("bad"), 400);
+    await checkError(await cancel(randomUUID()), 404);
+    for (const job of [queued, active]) {
+      assert.deepEqual(await (await get(job.id + "/status")).json(), job);
+      const expected = { ...job, status: "canceled" };
+      assert(backend.statuses.includes(expected.status));
+      for (let i = 0; i < 2; i++)
+        assert.deepEqual(await (await cancel(job.id)).json(), expected);
+      assert.deepEqual(
+        await (await get(job.id, "application/pdf")).json(),
+        expected,
+      );
+    }
+    assert(calls[0].aborted);
+    assert.equal(jobs.state().queued, 0);
+    assert.equal(jobs.state().active, 1);
+    const retry = await (await create("first")).json();
+    assert.notEqual(retry.id, active.id);
+    hold.resolve(Buffer.from("late"));
+    assert.equal((await jobs.submit("first")).pdf.toString(), "first");
+    assert.equal(calls.length, 2);
+    await checkError(await cancel(retry.id), 409);
+    assert.equal(
+      (await (await get(retry.id + "/status", "application/pdf")).json())
+        .status,
+      "succeeded",
+    );
+  } finally {
+    hold.resolve(Buffer.from("late"));
+  }
+});

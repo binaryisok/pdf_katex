@@ -12,6 +12,7 @@ const codes = {
   400: "BAD_REQUEST",
   401: "UNAUTHORIZED",
   404: "NOT_FOUND",
+  409: "CONFLICT",
   413: "PAYLOAD_TOO_LARGE",
   415: "UNSUPPORTED_MEDIA_TYPE",
   429: "CONFLICT",
@@ -92,9 +93,28 @@ export function routes(jobs: Jobs, key: string, secret: string) {
       }
     },
   );
-  router.get("/:id", (req, res) => {
-    if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(req.params.id))
+  router.param("id", (_req, res, next, id) => {
+    if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(id))
       return error(res, 400, "Invalid job id");
+    next();
+  });
+  router.delete("/:id", (req, res) => {
+    try {
+      const job = jobs.cancel(req.params.id.toLowerCase());
+      if (!job) return error(res, 404, "Job not found");
+      res.json(job);
+    } catch (err) {
+      if (err instanceof Error && err.message === "Already finished")
+        return error(res, 409, err.message);
+      throw err;
+    }
+  });
+  router.get("/:id/status", (req, res) => {
+    const job = jobs.lookup(req.params.id.toLowerCase());
+    if (!job) return error(res, 404, "Job not found");
+    res.json(job);
+  });
+  router.get("/:id", (req, res) => {
     res.vary("Accept");
     const job = jobs.lookup(
       req.params.id.toLowerCase(),
