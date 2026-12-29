@@ -35,6 +35,7 @@ async function fixture(t: TestContext, jobs: Jobs) {
     return fetch(base + "/" + id, { headers: { authorization, accept } });
   }
   return {
+    authorization,
     post,
     get,
     base,
@@ -49,6 +50,7 @@ async function checkError(response: Response, status: number) {
   assert.equal(typeof body.message, "string");
   assert.deepEqual(body.details, {});
   assert(body.request_id);
+  assert.equal(response.headers.get("x-request-id"), body.request_id);
 }
 test("authenticated render, poll, PDF and cache replay", async (t) => {
   const jobs = new Jobs(render);
@@ -137,4 +139,48 @@ test("wrong bearer key rejects valid input before scheduling", async (t) => {
   await checkError(response, backend.unauthorized);
   assert.equal(response.status, 401);
   assert.equal(jobs.cacheStats().cacheRequests, 0);
+});
+
+test("request IDs cover health, auth errors and completed renders", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const jobs = new Jobs(async (input) => {
+    if (input === "fail") throw Error("Render timeout");
+    return Buffer.from("pdf");
+  });
+  const { base, authorization } = await fixture(t, jobs);
+  const headers = { "x-request-id": "caller-42" };
+  for (const path of ["/health", "/unknown", "/v1/renders"]) {
+    const response = await fetch(new URL(path, base), { headers });
+    assert.equal(response.headers.get("x-request-id"), "caller-42");
+    if (path === "/v1/renders") await checkError(response, 401);
+  }
+  for (const [html, id] of [
+    ["ok", "first"],
+    ["ok", "cached"],
+    ["fail", "second"],
+  ] as const) {
+    const response = await fetch(base, {
+      method: "POST",
+      headers: {
+        authorization,
+        "content-type": "application/json",
+        "x-request-id": id,
+      },
+      body: JSON.stringify({ html }),
+    });
+    assert.equal(response.status, 202);
+    assert.equal(response.headers.get("x-request-id"), id);
+  }
+  await jobs.drain();
+  const records = log.mock.calls.map(({ arguments: args }) =>
+    JSON.parse(args[0]),
+  );
+  assert.deepEqual(
+    records.map((r) => r.request_id),
+    ["first", "second"],
+  );
+  for (const record of records) {
+    assert.equal(record.event, "render");
+    assert(Number.isFinite(record.duration_ms) && record.duration_ms >= 0);
+  }
 });

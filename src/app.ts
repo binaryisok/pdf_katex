@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import express from "express";
 export function config(env: NodeJS.ProcessEnv) {
   if (!env.AUTH_KEY?.trim()) throw Error("AUTH_KEY required");
@@ -16,6 +17,10 @@ export function app(
 ) {
   const server = express();
   server.disable("x-powered-by");
+  server.use((req, res, next) => {
+    res.set("x-request-id", req.get("x-request-id") || randomUUID());
+    next();
+  });
   server.get("/health", (_, res) => {
     const pool = state();
     res.status(pool.ready ? 200 : 503).json({ pool });

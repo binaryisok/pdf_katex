@@ -9,6 +9,7 @@ export function retentionDays(value = "90") {
 
 type Job = {
   input: string;
+  requestId: string | undefined;
   id: string;
   resolve: (pdf: Buffer) => void;
   reject: (err: unknown) => void;
@@ -120,11 +121,11 @@ export class Jobs {
     const { id, work } = this.start(input);
     return { id, pdf: Buffer.from(await work) };
   }
-  enqueue(input: string) {
-    const { id } = this.start(input);
+  enqueue(input: string, requestId?: string) {
+    const { id } = this.start(input, requestId);
     return this.lookup(this.ids.get(id)!)!;
   }
-  private start(input: string) {
+  private start(input: string, requestId?: string) {
     if (!this.ready) throw Error("Closed");
     if (
       !input.trim() ||
@@ -156,6 +157,7 @@ export class Jobs {
       const job: Job = {
         expires: performance.now() + this.wait,
         input,
+        requestId,
         id,
         resolve: task.resolve,
         reject: task.reject,
@@ -172,6 +174,21 @@ export class Jobs {
     }
     return { id, work };
   }
+  private async renderJob({ input, requestId }: Job) {
+    const start = performance.now();
+    try {
+      return await this.render(input);
+    } finally {
+      if (requestId)
+        console.log(
+          JSON.stringify({
+            event: "render",
+            request_id: requestId,
+            duration_ms: performance.now() - start,
+          }),
+        );
+    }
+  }
   private async next() {
     if (this.active >= this.capacity) return;
     const job = this.queue.shift();
@@ -180,7 +197,7 @@ export class Jobs {
     this.active++;
     try {
       if (performance.now() >= job.expires) throw Error("Queue timeout");
-      const pdf = await Promise.resolve().then(() => this.render(job.input));
+      const pdf = await Promise.resolve().then(() => this.renderJob(job));
       if (pdf.length <= this.budget) {
         while (this.bytes + pdf.length > this.budget) {
           const oldest = this.cache.keys().next().value!;

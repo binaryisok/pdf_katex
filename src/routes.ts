@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import express, { type Response, type ErrorRequestHandler } from "express";
 import type { Jobs } from "./jobs.js";
 
@@ -19,7 +19,7 @@ function error(res: Response, status: keyof typeof codes, message: string) {
     code: codes[status],
     message,
     details: {},
-    request_id: randomUUID(),
+    request_id: res.get("x-request-id"),
   });
 }
 export function routes(jobs: Jobs, key: string) {
@@ -44,7 +44,7 @@ export function routes(jobs: Jobs, key: string) {
       if (Buffer.byteLength(html) > 32768)
         return error(res, 413, "Markup too large");
       try {
-        const job = jobs.enqueue(html);
+        const job = jobs.enqueue(html, res.get("x-request-id"));
         res
           .location("/v1/renders/" + job.id)
           .status(202)
