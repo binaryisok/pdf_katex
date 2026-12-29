@@ -23,10 +23,40 @@ Create one `new Jobs(render)` per process using src/jobs.ts and src/browser.ts.
 PDF buffer named `pdf`. Input is limited to 32 KiB. Use $...$ or \\(...\\)
 for inline math and $$...$$ or \\[...\\] for display math within a text node.
 Malformed math rejects the job. The queue holds eight waiting jobs for up
-to ten seconds each. One render runs at a time with a 15 second deadline
+to ten seconds each. Each render has a 15 second deadline
 and a 768 MiB Chromium PSS watchdog (RSS fallback). Identical pending jobs share work.
 The process caches up to 16 MiB of PDF bytes. Call `await jobs.drain()`
 to stop admission and wait for accepted work.
 
-Only the health probe is exposed over HTTP. The backend has yet to publish
-a PDF job contract. Its worksheet jobs belong to the backend.
+## Render HTTP API
+
+Use `Authorization: Bearer <AUTH_KEY>` for both routes. The service treats the
+key as an opaque secret. Use TLS between hosts.
+
+- POST /v1/renders accepts application/json with exactly one field, for
+  example `{"html":"<p>Solve $x^2=9$.</p>"}`. It returns 202, a Location header
+  and a JSON object with a UUID `id`, `kind` of `render` and `status`.
+  Identical HTML returns the same job while pending or cached.
+- GET /v1/renders/{id} returns 200 with the current job. Status is
+  `queued`, `running`, `succeeded` or `failed`. Failed jobs include a safe
+  `failure` message. Resubmit to retry. Once successful, request the same
+  URL with `Accept: application/pdf` to download the bytes.
+- Invalid input returns 400, invalid credentials 401, missing jobs 404,
+  oversized input 413, unsupported media 415 and saturation 503.
+  Results are local to the process. Use sticky routing. Restart or LRU
+  eviction invalidates IDs. Only the last 256 failures are retained.
+
+GET /health is public and returns `pool` with `ready`, `active`, `queued` and
+`capacity`. POOL_SIZE controls concurrency (1 through 8, default 1).
+Allow memory for each concurrent browser and worker plus Node and the cache.
+The watchdog samples Chromium memory. Use a container limit for hard enforcement.
+
+### Contract status
+
+[Backend OpenAPI](https://raw.githubusercontent.com/binaryisok/website_backend/main/openapi.json)
+defines worksheet jobs only. The render input, kind, failure message, download
+negotiation and service key semantics are provisional pending backend publication.
+`contracts/shared.json` captures the shared fields from backend revision
+`a9da1aba080e432e8949b57d437400679dc58535`. CI compares them with main and
+flags newly published render routes for reconciliation. To inspect a proposed
+update run `node contracts/check.mjs openapi.json --print`.

@@ -1,0 +1,69 @@
+{
+  "bearer": "bearer",
+  "error": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "code",
+      "message",
+      "details",
+      "request_id"
+    ],
+    "properties": {
+      "code": {
+        "type": "string",
+        "enum": [
+          "BAD_REQUEST",
+          "UNAUTHORIZED",
+          "CONFLICT",
+          "NOT_FOUND",
+          "INTERNAL_ERROR",
+          "PAYLOAD_TOO_LARGE",
+          "UNSUPPORTED_MEDIA_TYPE"
+        ]
+      },
+      "message": {
+        "type": "string"
+      },
+      "details": {
+        "type": "object"
+      },
+      "request_id": {
+        "type": "string"
+      }
+    }
+  },
+  "job": {
+    "type": "object",
+    "required": [
+      "id",
+      "kind",
+      "status"
+    ],
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "type": "string",
+        "format": "uuid",
+        "minLength": 36,
+        "maxLength": 36
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "worksheet"
+        ]
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed"
+        ]
+      }
+    }
+  },
+  "renders": {}
+}

@@ -8,6 +8,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Check shared backend contract
+        run: |
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/binaryisok/website_backend/main/openapi.json -o "$RUNNER_TEMP/backend.json"
+          node contracts/check.mjs "$RUNNER_TEMP/backend.json"
       - run: npm ci --no-audit --no-fund
       - run: npm run check
         env:

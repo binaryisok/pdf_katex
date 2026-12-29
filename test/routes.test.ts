@@ -1,0 +1,122 @@
+import { test, type TestContext } from "node:test";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { Jobs } from "../src/jobs.js";
+import { routes } from "../src/routes.js";
+import { app } from "../src/app.js";
+import { render } from "../src/browser.js";
+
+const shared = JSON.parse(readFileSync("contracts/shared.json", "utf8"));
+async function fixture(t: TestContext, jobs: Jobs) {
+  const key = randomUUID();
+  const server = app(jobs.state)
+    .use("/v1/renders", routes(jobs, key))
+    .listen(0, "127.0.0.1");
+  t.after(async () => {
+    server.close();
+    await jobs.drain();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const base = "http://127.0.0.1:" + address.port + "/v1/renders";
+  const authorization = "Bearer " + key;
+  function post(body: string, type = "application/json", auth = authorization) {
+    return fetch(base, {
+      method: "POST",
+      headers: { authorization: auth, "content-type": type },
+      body,
+    });
+  }
+  function get(id: string, accept = "application/json") {
+    return fetch(base + "/" + id, { headers: { authorization, accept } });
+  }
+  return {
+    post,
+    get,
+    base,
+    create: (html: string) => post(JSON.stringify({ html })),
+  };
+}
+async function checkError(response: Response, status: number) {
+  assert.equal(response.status, status);
+  const body = await response.json();
+  assert.deepEqual(Object.keys(body).sort(), [...shared.error.required].sort());
+  assert(shared.error.properties.code.enum.includes(body.code));
+  assert.equal(typeof body.message, "string");
+  assert.deepEqual(body.details, {});
+  assert(body.request_id);
+}
+test("authenticated render, poll, PDF and cache replay", async (t) => {
+  const jobs = new Jobs(render);
+  const { get, create } = await fixture(t, jobs);
+  const html = "<p>Solve $x^2=4$</p>";
+  const response = await create(html);
+  assert.equal(response.status, 202);
+  const job = await response.json();
+  assert.deepEqual(Object.keys(job).sort(), [...shared.job.required].sort());
+  assert.equal(job.id.length, shared.job.properties.id.minLength);
+  assert.equal(job.kind, "render");
+  assert(shared.job.properties.status.enum.includes(job.status));
+  assert.equal(response.headers.get("location"), "/v1/renders/" + job.id);
+  const { pdf } = await jobs.submit(html);
+  const complete = await get(job.id);
+  assert.equal(complete.status, 200);
+  assert.deepEqual(await complete.json(), { ...job, status: "succeeded" });
+  const download = await get(job.id, "application/pdf");
+  assert.equal(download.headers.get("content-type"), "application/pdf");
+  assert(pdf.equals(Buffer.from(await download.arrayBuffer())));
+  assert.equal((await (await create(html)).json()).id, job.id);
+});
+test("request errors match backend envelope", async (t) => {
+  const { post, base, get, create } = await fixture(t, new Jobs(render));
+  await checkError(await fetch(base + "/" + randomUUID()), 401);
+  await checkError(await post("{", "application/json", randomUUID()), 401);
+  await checkError(await post("{}", "text/plain"), 415);
+  for (const body of ["{", "{}", '{"html":3}', '{"html":"x","extra":0}'])
+    await checkError(await post(body), 400);
+  await checkError(await create(" "), 400);
+  await checkError(await create("é".repeat(16385)), 413);
+  await checkError(await create("x".repeat(210000)), 413);
+  await checkError(await get("bad"), 400);
+  await checkError(await get(randomUUID()), 404);
+});
+test("capacity, queue pressure, failure polling and retry", async (t) => {
+  const task = Promise.withResolvers<Buffer>();
+  const jobs = new Jobs(() => task.promise, 100, 10000, 1, 2);
+  const { create, get, base } = await fixture(t, jobs);
+  const first = await (await create("a")).json();
+  await create("b");
+  const queued = await (await create("c")).json();
+  assert.equal(queued.status, "queued");
+  assert.deepEqual(await (await fetch(new URL("/health", base))).json(), {
+    pool: { ready: true, active: 2, queued: 1, capacity: 2 },
+  });
+  await checkError(await create("d"), 503);
+  assert.equal((await (await create("a")).json()).id, first.id);
+  task.reject(Error("Render timeout"));
+  const result = await (await get(first.id)).json();
+  assert.equal(result.status, "failed");
+  assert.equal(result.failure, "Render timeout");
+  assert.notEqual((await (await create("a")).json()).id, first.id);
+});
+test("expired queue entries and evicted PDFs", async () => {
+  for (const capacity of [0, 1.5, 9, NaN])
+    assert.throws(() => new Jobs(render, 1, 1, 1, capacity));
+  const gate = Promise.withResolvers<Buffer>();
+  const jobs = new Jobs(
+    async (input) => (input === "a" ? gate.promise : Buffer.from(input)),
+    1,
+    10,
+  );
+  const a = jobs.enqueue("a");
+  const b = jobs.enqueue("b");
+  await assert.rejects(jobs.submit("b"), /Queue timeout/);
+  assert.equal(jobs.lookup(b.id)?.status, "failed");
+  gate.resolve(Buffer.from("a"));
+  await jobs.submit("a");
+  await jobs.submit("b");
+  assert.equal(jobs.lookup(a.id), undefined);
+});

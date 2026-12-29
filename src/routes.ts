@@ -1,0 +1,84 @@
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import express, { type Response, type ErrorRequestHandler } from "express";
+import type { Jobs } from "./jobs.js";
+
+function digest(value: string) {
+  return createHash("sha256").update(value).digest();
+}
+const codes = {
+  400: "BAD_REQUEST",
+  401: "UNAUTHORIZED",
+  404: "NOT_FOUND",
+  413: "PAYLOAD_TOO_LARGE",
+  415: "UNSUPPORTED_MEDIA_TYPE",
+  500: "INTERNAL_ERROR",
+  503: "INTERNAL_ERROR",
+};
+function error(res: Response, status: keyof typeof codes, message: string) {
+  res.status(status).json({
+    code: codes[status],
+    message,
+    details: {},
+    request_id: randomUUID(),
+  });
+}
+export function routes(jobs: Jobs, key: string) {
+  if (!key.trim()) throw Error("AUTH_KEY required");
+  const expected = digest("Bearer " + key);
+  const router = express.Router();
+  router.use((req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (!timingSafeEqual(expected, digest(req.get("authorization") ?? "")))
+      return error(res, 401, "Unauthorized");
+    next();
+  });
+  router.post(
+    "/",
+    express.json({ limit: "200kb", inflate: false }),
+    (req, res) => {
+      if (!req.is("application/json"))
+        return error(res, 415, "Expected application/json");
+      const html = req.body?.html;
+      if (typeof html !== "string" || Object.keys(req.body).length !== 1)
+        return error(res, 400, "Expected html");
+      if (Buffer.byteLength(html) > 32768)
+        return error(res, 413, "Markup too large");
+      try {
+        const job = jobs.enqueue(html);
+        res
+          .location("/v1/renders/" + job.id)
+          .status(202)
+          .json(job);
+      } catch (err) {
+        if (err instanceof Error) {
+          if (err.message === "Invalid markup")
+            return error(res, 400, err.message);
+          if (["Closed", "Queue full"].includes(err.message))
+            return error(res, 503, "Renderer busy");
+        }
+        throw err;
+      }
+    },
+  );
+  router.get("/:id", (req, res) => {
+    if (!/^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/i.test(req.params.id))
+      return error(res, 400, "Invalid job id");
+    res.vary("Accept");
+    const job = jobs.lookup(
+      req.params.id.toLowerCase(),
+      req.accepts(["json", "pdf"]) === "pdf",
+    );
+    if (!job) return error(res, 404, "Job not found");
+    if ("pdf" in job && job.pdf) res.type("application/pdf").send(job.pdf);
+    else res.json(job);
+  });
+  const handle: ErrorRequestHandler = (err, _req, res, _next) => {
+    if (res.headersSent) return _next(err);
+    if (err.status === 413) return error(res, 413, "Payload too large");
+    if (err.status === 415) return error(res, 415, "Unsupported encoding");
+    if (err.status === 400) return error(res, 400, "Malformed request");
+    error(res, 500, "Internal error");
+  };
+  router.use(handle);
+  return router;
+}
