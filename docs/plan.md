@@ -31,6 +31,10 @@ Only the last 256 canceled and 256 failed records survive in memory.
 - Accept 200 KiB uncompressed JSON and 32 KiB generated or supplied HTML.
   Print 1–50 questions, each optionally carrying 2–26 choices. Supplied
   answers form a separate numbered key. Remove answers for student copies.
+- Reject JSON deeper than five containers, bodies over 200 KiB and invalid
+  or oversized worksheets with 400. Raw HTML over 32 KiB within the body
+  limit returns 413. Cap the sanitized body including typeset math at
+  2,000,000 UTF-8 bytes in the worker before opening Chromium.
 - Limit math to 128 expressions of up to 1,024 UTF-16 units each.
   Print offline with local fonts and scripts disabled. Reject output over
   50 A4 pages or 16 MiB.
@@ -85,3 +89,19 @@ physical disk I/O. The regression test checks counts without a time threshold.
 After building, run `node --import ./scripts/measure-assets.mjs -e ""`
 with the normal Chromium environment. The last read per thread reports
 its cumulative count and milliseconds.
+
+### Final local verification
+
+Ran `CHROME_NO_SANDBOX=1 npm run check` twice at 63291c1 with Node
+22.23.3, Chromium and Poppler. Lint, formatting and TypeScript compilation
+passed both times. Each run passed 44 of 44 tests with 0 failures,
+0 cancellations, 0 skips and 0 todos. No intermittent failures observed.
+
+| Run | Test duration | 100 renders, two slots | Median | p95 | Max | Peak browser memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 50.08 s | 30.81 s | 609 ms | 695 ms | 753 ms | 333.37 MiB |
+| 2 | 53.12 s | 34.43 s | 653 ms | 882 ms | 1077 ms | 357.32 MiB |
+
+The load test submits each distinct question twice concurrently and verifies
+100 browser calls for 200 submissions. Latencies include both responses
+for each pair. Memory is the highest sampled value for one browser group.
