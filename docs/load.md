@@ -28,3 +28,21 @@ The regression in test/render.test.ts fills the entire 32 KiB input with
 The test requires an above-limit sample, both distinct failure reasons,
 a successful replacement and a cache hit. This proves enforcement with
 reduced budgets, not that this input exhausts the production 768 MiB budget.
+
+## Twenty concurrent clients
+
+On 2026-12-29 the same VM and Chromium version completed 100 distinct
+single-question PDFs in 32.18 s with **p95 of 7,181 ms** and zero errors
+or cache hits. Reproduce after `npm ci` with
+`npm run build && node scripts/load.mjs` using the browser environment above.
+
+Autocannon keeps 20 HTTP connections open with one outstanding request each.
+A loopback server submits directly to Jobs and replies with the PDF. The
+nearest-rank p95 uses the 95th of 100 server timings from request receipt
+through response finish, including queue wait, printing and browser cleanup.
+The boot probe is excluded. Production POST latency measures acceptance only.
+
+Two Chromium slots run concurrently. The benchmark allows 20 waiting jobs
+and a 30 s queue deadline so the initial burst fits. Production defaults
+to one slot, eight waiting jobs and a 10 s queue deadline. An equivalent
+burst at default capacity can receive 503s.

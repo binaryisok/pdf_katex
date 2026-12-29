@@ -18,6 +18,11 @@ jobs:
           curl -fsSL --retry 3 https://raw.githubusercontent.com/binaryisok/website_backend/main/openapi.json -o "$RUNNER_TEMP/backend.json"
           node contracts/check.mjs "$RUNNER_TEMP/backend.json"
       - run: npm ci --no-audit --no-fund
+      - name: Check backend PDF export conventions
+        run: |
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/binaryisok/website_backend/main/contracts/openapi.contract.yaml -o "$RUNNER_TEMP/backend.yaml"
+          node contracts/export.mjs "$RUNNER_TEMP/backend.yaml"
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - run: npm run check
         env:
           CHROME_PATH: /usr/bin/google-chrome

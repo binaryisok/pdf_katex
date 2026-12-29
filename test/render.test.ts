@@ -113,3 +113,66 @@ test("pathological pagination expires queued work, trips watchdog and recovers",
     cacheHitRatio: 0.2,
   });
 });
+
+test("completed Chrome render is reused byte for byte", async () => {
+  let calls = 0;
+  const jobs = new Jobs((input) => {
+    calls++;
+    return render(input);
+  });
+  const first = await jobs.submit("$x+1$");
+  const second = await jobs.submit("$x+1$");
+  assert.equal(calls, 1);
+  assert.deepEqual(jobs.cacheStats(), {
+    cacheHits: 1,
+    cacheRequests: 2,
+    cacheHitRatio: 0.5,
+  });
+  assert.deepEqual(second, first);
+});
+
+test(
+  "deadline kills stalled pagination and frees the slot for queued work",
+  { timeout: 25000 },
+  async (t) => {
+    const { default: puppeteer } = await import("puppeteer-core");
+    const launch = puppeteer.launch.bind(puppeteer);
+    let pid: number | undefined;
+    // Freeze real Chrome at print time so even fast hosts exceed the deadline.
+    t.mock.method(
+      puppeteer,
+      "launch",
+      async (options: Parameters<typeof launch>[0]) => {
+        const browser = await launch(options);
+        const newPage = browser.newPage.bind(browser);
+        t.mock.method(browser, "newPage", async () => {
+          const page = await newPage();
+          const pdf = page.pdf.bind(page);
+          t.mock.method(page, "pdf", (opts: Parameters<typeof pdf>[0]) => {
+            pid = browser.process()!.pid!;
+            process.kill(pid, "SIGSTOP");
+            return pdf(opts);
+          });
+          return page;
+        });
+        return browser;
+      },
+      { times: 1 },
+    );
+    const pathological = "<br>".repeat(4096);
+    const ceiling = 4000;
+    const jobs = new Jobs((input) =>
+      render(input, input === pathological ? { timeout: ceiling } : {}),
+    );
+    const start = performance.now();
+    const failed = assert.rejects(jobs.submit(pathological), /Render timeout/);
+    const recovery = jobs.submit("$x$");
+    await failed;
+    const elapsed = performance.now() - start;
+    assert(elapsed >= ceiling - 10 && elapsed < ceiling + 2000);
+    assert(pid);
+    assert.throws(() => process.kill(pid!, 0), { code: "ESRCH" });
+    assert.equal((await recovery).pdf.subarray(0, 5).toString(), "%PDF-");
+    assert.equal(jobs.state().active, 0);
+  },
+);

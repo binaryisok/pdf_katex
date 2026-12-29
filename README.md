@@ -8,7 +8,7 @@ See AGENTS.md for the rules agents follow here, and docs/plan.md for the milesto
 
 ## Local operation
 
-Use Node 22.18+ on Linux with Chromium and procps. Run
+Use Node 22.18+ on Linux with Chromium, procps and poppler-utils (for PDF tests). Run
 `npm install --no-audit --no-fund` and `npm run check`. Supply a nonblank
 `AUTH_KEY` through the environment and run `npm start` after building.
 `PORT` defaults to 3000 and `CHROME_PATH` to /usr/bin/chromium.
@@ -63,3 +63,11 @@ update run `node contracts/check.mjs openapi.json --print`.
 
 See the [load baseline](docs/load.md) and [runbook](docs/runbook.md)
 for health counters, sizing, GHCR releases, deployment and recovery.
+
+The [backend YAML contract](https://github.com/binaryisok/website_backend/blob/b5a73b11d3200ca798a41da1c6a2c15e7809a26a/contracts/openapi.contract.yaml)
+defines public `POST /pdf/exports` only for PDF creation. CI runs
+`node contracts/export.mjs path/to/openapi.contract.yaml` against backend
+main. The route tests reuse the pinned acceptance and unauthorized statuses,
+Location header, job ID format and status vocabulary in `contracts/export.json`.
+A new render path fails the drift check for review. Public JWTs, request
+schemas and full Job responses do not describe the internal service.

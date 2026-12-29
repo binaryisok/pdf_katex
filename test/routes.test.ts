@@ -8,6 +8,7 @@ import { routes } from "../src/routes.js";
 import { app } from "../src/app.js";
 import { render } from "../src/browser.js";
 
+const backend = JSON.parse(readFileSync("contracts/export.json", "utf8"));
 const shared = JSON.parse(readFileSync("contracts/shared.json", "utf8"));
 async function fixture(t: TestContext, jobs: Jobs) {
   const key = randomUUID();
@@ -54,11 +55,15 @@ test("authenticated render, poll, PDF and cache replay", async (t) => {
   const { get, create } = await fixture(t, jobs);
   const html = "<p>Solve $x^2=4$</p>";
   const response = await create(html);
-  assert.equal(response.status, 202);
+  assert.equal(response.status, backend.accepted);
   const job = await response.json();
   assert.deepEqual(Object.keys(job).sort(), [...shared.job.required].sort());
   assert.equal(job.id.length, shared.job.properties.id.minLength);
   assert.equal(job.kind, "render");
+  assert.equal(backend.id.format, "uuid");
+  assert.match(job.id, /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/);
+  assert(backend.statuses.includes(job.status));
+  assert.equal(backend.location, "#/components/headers/Location");
   assert(shared.job.properties.status.enum.includes(job.status));
   assert.equal(response.headers.get("location"), "/v1/renders/" + job.id);
   const { pdf } = await jobs.submit(html);
@@ -119,4 +124,17 @@ test("expired queue entries and evicted PDFs", async () => {
   await jobs.submit("a");
   await jobs.submit("b");
   assert.equal(jobs.lookup(a.id), undefined);
+});
+
+test("wrong bearer key rejects valid input before scheduling", async (t) => {
+  const jobs = new Jobs(render);
+  const { post } = await fixture(t, jobs);
+  const response = await post(
+    JSON.stringify({ html: "$x$" }),
+    "application/json",
+    "Bearer " + randomUUID(),
+  );
+  await checkError(response, backend.unauthorized);
+  assert.equal(response.status, 401);
+  assert.equal(jobs.cacheStats().cacheRequests, 0);
 });

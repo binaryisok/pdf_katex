@@ -1,0 +1,17 @@
+{
+  "accepted": 202,
+  "unauthorized": 401,
+  "location": "#/components/headers/Location",
+  "id": {
+    "type": "string",
+    "format": "uuid"
+  },
+  "statuses": [
+    "queued",
+    "running",
+    "succeeded",
+    "failed",
+    "canceled"
+  ],
+  "internalPaths": []
+}

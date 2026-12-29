@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Jobs } from "../src/jobs.js";
@@ -71,11 +72,22 @@ test(
 );
 
 test("one worksheet containing 100 numbered math questions", async () => {
-  const html = Array.from(
+  const labels = Array.from(
     { length: 100 },
-    (_, i) => `<p>${i + 1}. Solve $x^2=${i + 1}$.</p>`,
-  ).join("");
-  const pdf = await render(html);
-  assert.equal(pdf.toString("ascii", 0, 5), "%PDF-");
-  assert((pdf.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length > 1);
+    (_, i) => "Q" + String(i + 1).padStart(3, "0"),
+  );
+  const html =
+    "<p>Algebra paper</p>" +
+    labels.map((label, i) => `<p>${label} Solve $x^2=${i + 1}$.</p>`).join("");
+  const input = await render(html);
+  const pages = execFileSync("pdftotext", ["-", "-"], {
+    input,
+    encoding: "utf8",
+  }).split("\f");
+  assert.equal(pages.pop(), "");
+  assert.equal(pages.length, 5);
+  assert.deepEqual(
+    pages.flatMap((page) => page.match(/Q\d{3}/g) ?? []),
+    labels,
+  );
 });
