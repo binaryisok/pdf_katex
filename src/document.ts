@@ -1,21 +1,10 @@
+import { wrapBody } from "./assets.js";
 import { MAX_HTML_BYTES, MAX_EXPANDED_BYTES } from "./limits.js";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import katex from "katex";
 import sanitize from "sanitize-html";
 
-const path = createRequire(import.meta.url).resolve("katex/dist/katex.min.css");
-const css = readFileSync(path, "utf8").replace(
-  /src:url\((fonts\/[\w-]+\.woff2)\)[^}]*/g,
-  (_, file) =>
-    "src:url(data:font/woff2;base64," +
-    readFileSync(join(dirname(path), file), "base64") +
-    ') format("woff2")',
-);
-
-export function documentHtml(input: string) {
+function documentBody(input: string) {
   if (!input.trim() || Buffer.byteLength(input) > MAX_HTML_BYTES)
     throw Error("Invalid markup");
   let count = 0,
@@ -61,12 +50,9 @@ export function documentHtml(input: string) {
   });
   if (Buffer.byteLength(body) > MAX_EXPANDED_BYTES)
     throw Error("Expansion limit exceeded");
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><style>${css}body{overflow-wrap:anywhere} @page{margin:16mm}
-section{font:12pt/1.5 Arial,sans-serif;color:#171717}
-section h1,section h2{font-size:19pt;border-bottom:1pt solid;padding-bottom:3mm;margin:0 0 6mm;break-after:avoid}
-section h2{break-before:page}
-article,aside{break-inside:avoid;margin-bottom:4mm}
-article{padding-bottom:7mm;border-bottom:.5pt solid #bbb}
-article div{margin:2mm 0 0 7mm}</style><body>${body}</body>`;
+  return body;
 }
-if (parentPort) parentPort.postMessage(documentHtml(workerData));
+export function documentHtml(input: string) {
+  return wrapBody(documentBody(input));
+}
+if (parentPort) parentPort.postMessage(documentBody(workerData));

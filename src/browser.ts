@@ -1,3 +1,4 @@
+import { wrapBody } from "./assets.js";
 import { PDFDocument } from "pdf-lib";
 import { MAX_PAGES } from "./limits.js";
 import { execFileSync } from "node:child_process";
@@ -46,7 +47,7 @@ export async function render(
   let browser: Browser | undefined;
   let monitor: NodeJS.Timeout | undefined;
   try {
-    const html = await new Promise<string>((resolve, reject) => {
+    const body = await new Promise<string>((resolve, reject) => {
       worker.once("message", resolve);
       worker.once("error", reject);
       signal.addEventListener("abort", () => reject(signal.reason));
@@ -111,7 +112,7 @@ export async function render(
     const page = await browser.newPage();
     await page.setJavaScriptEnabled(false);
     await page.setOfflineMode(true);
-    await page.setContent(html);
+    await page.setContent(wrapBody(body));
     checkMemory();
     signal.throwIfAborted();
     // Print one overflow page to detect excess without returning a truncated PDF.

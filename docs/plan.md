@@ -71,3 +71,17 @@ concurrency was two. Successful PDFs contained 1, 2, 3 and 50 pages, with
 completion times of 1346, 1354, 1989 and 2033 ms in completion order from
 burst start (including admission and the test barrier). The 51-page job
 failed without returning a truncated file. Both slots and the queue emptied.
+
+### Offline asset cache
+
+Five distinct Chromium renders bypassing the PDF cache used 105 synchronous
+asset reads at 6170166 (one CSS and 20 WOFF2 files per worker). With the
+parent caching the embedded stylesheet, the same run used 21 reads on the
+first render and zero on the next four, an 80% reduction. Cumulative time
+inside those reads fell from 3.00 ms to 0.73 ms locally. These timings
+measure Node file reads including decoding, not overall PDF latency or
+physical disk I/O. The regression test checks counts without a time threshold.
+
+After building, run `node --import ./scripts/measure-assets.mjs -e ""`
+with the normal Chromium environment. The last read per thread reports
+its cumulative count and milliseconds.
