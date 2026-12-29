@@ -1,6 +1,6 @@
 # pdf_katex
 
-Renders question HTML with inline KaTeX to PDF. Called only by website_backend. Source: TotalEducationn/pdf_katex (read-only).
+Prints backend worksheets and question HTML as A4 PDFs with offline KaTeX. Called only by website_backend. Source: TotalEducationn/pdf_katex (read-only).
 
 Stack: Node 22 / Express / puppeteer-core
 
@@ -30,7 +30,7 @@ to stop admission and wait for accepted work.
 
 ## Render HTTP API
 
-Every submission, poll and download requires `Authorization: Bearer <AUTH_KEY>`
+Every submission, poll, cancellation and download requires `Authorization: Bearer <AUTH_KEY>`
 and a fresh signature. Use TLS between hosts. Match the backend's
 [sign function](https://github.com/binaryisok/website_backend/blob/04748d72ac981ce565800418688ba5472def0d27/src/clients/services.ts)
 with no owner argument. Send these headers on every attempt, including retries.
@@ -40,19 +40,56 @@ with no owner argument. Send these headers on every attempt, including retries.
   nonces until their signed timestamps expire and rejects replays.
 - `X-Signature` is lowercase hex HMAC-SHA256 keyed by `PDF_HMAC_SECRET`.
   Sign the uppercase method, original path including query, timestamp,
-  nonce and exact body bytes, separated by single LF bytes. For GET the
+  nonce and exact body bytes, separated by single LF bytes. For GET and DELETE the
   empty body leaves a final LF. See [the signed smoke client](scripts/smoke.mjs).
+
+### Worksheets
+
+Fetch the backend job with `Accept: application/vnd.study.worksheet+json`.
+Send its completed `result` object directly to `POST /v1/renders`, or wrap
+it as the only field named `worksheet`. For example, this is a direct result.
+
+```json
+{
+  "topic": "Quadratics",
+  "questions": [
+    { "prompt": "Solve $x^2=4$.", "answer": "$x=2$ or $x=-2$" },
+    { "prompt": "Explain your reasoning." }
+  ]
+}
+```
+
+Use a nonblank topic and 1–50 questions with nonblank prompts. The backend
+allows an optional string `answer`. The renderer also accepts an optional
+`options` array of 2–26 nonblank strings per question, such as
+`{"prompt":"Which is even?","options":["3","4"],"answer":"B"}`.
+This extension belongs only in the render request. All supplied text must
+be nonblank. HTML is printed literally. KaTeX delimiters still work.
+Unknown fields are rejected. The 32 KiB limit applies after escaping text
+and generating markup. The same math limits apply to both input formats
+(128 expressions, 1,024 UTF-16 units each).
+
+The renderer keeps each question with its lettered options when it fits,
+leaves working space and starts the answer key on a fresh page. The key
+preserves question numbers and skips missing answers. **Omit all answers
+for a student copy.** The renderer never infers correct choices.
 
 ### Routes
 
-- POST /v1/renders accepts uncompressed UTF-8 application/json (200 KiB body, 32 KiB HTML) with exactly one field, for
+- POST /v1/renders accepts uncompressed UTF-8 application/json (200 KiB body, 32 KiB markup). Supply a worksheet as above or a single HTML field, for
   example `{"html":"<p>Solve $x^2=9$.</p>"}`. It returns 202, a Location header
   and a JSON object with a UUID `id`, `kind` of `render` and `status`.
-  Identical HTML returns the same job while pending or cached.
+  Identical generated or supplied HTML returns the same job while pending or cached.
 - GET /v1/renders/{id} returns 200 with the current job. Status is
-  `queued`, `running`, `succeeded` or `failed`. Failed jobs include a safe
+  `queued`, `running`, `succeeded`, `failed` or `canceled`. Failed jobs include a safe
   `failure` message. Resubmit to retry. Once successful, request the same
   URL with `Accept: application/pdf` to download the bytes.
+- GET /v1/renders/{id}/status always returns JSON, even with a PDF Accept header.
+- DELETE /v1/renders/{id} cancels queued or running work and returns 200
+  with `status` set to `canceled`. Repeating it returns the same status.
+  Succeeded and failed jobs return 409. Cancellation affects **all callers
+  sharing the ID**. The queue position is freed immediately. Active slots
+  remain occupied through Chromium cleanup. Resubmission gets a new ID.
 - Invalid input returns 400, invalid credentials 401, missing jobs 404,
   oversized input 413 and unsupported media 415. When all slots and eight
   queue positions are occupied, new distinct jobs receive 429 with
@@ -60,7 +97,7 @@ with no owner argument. Send these headers on every attempt, including retries.
   submissions receive 503. Jobs exceeding 50 A4 pages or 16 MiB fail
   asynchronously. The renderer never returns a truncated document.
   Results are local to the process. Use sticky routing. Restart or LRU
-  eviction invalidates IDs. Only the last 256 failures are retained.
+  eviction invalidates IDs. The last 256 failures and 256 cancellations are retained separately.
 
 The in-memory cache expires PDFs and IDs older than `RETENTION_DAYS`
 (1–90, default 90) at read time and on daily sweeps. Cache hits preserve
@@ -72,21 +109,34 @@ Map backend `PDF_AUTH_KEY` to renderer `AUTH_KEY` and provide the same
 `PDF_HMAC_SECRET` to both processes. Startup fails if either key is missing.
 **Before upgrading the Compose lane**, provide the signing secret to the
 renderer and ensure `pdf_gateway` forwards all three signing headers with
-the original target and body. The gateway at backend revision `04748d7`
+the original target and body. The gateway at backend revision `71c5d77`
 strips these headers. Alternatively route the backend directly to the
 private renderer. Verify the complete backend path before promoting.
+
+For Kubernetes, use [deploy/renderer.yaml](deploy/renderer.yaml) with a
+tested GHCR SHA substituted for `RELEASE_SHA`. Provision the `pdf-katex`
+Secret with both keys in the target namespace. The ClusterIP serves port
+3000. Keep one replica with Recreate because jobs, cache and replay
+protection are local. Pause submissions and finish downloads before an
+upgrade. Expect downtime. Follow the [runbook](docs/runbook.md) for
+apply, signed smoke and rollback commands. The Docker image still uses
+`/health`.
 
 Keep the following unauthenticated endpoints on a private network.
 
 - `GET /ready` and `GET /health` return JSON `pool` with `ready`, `active`,
   `queued`, `capacity`, browser restarts and cache statistics. After the
   startup print succeeds they return 200, including under load so existing
-  jobs remain reachable. They return 503 during drain.
+  jobs remain reachable. They return 503 during drain or a pool stall.
+- `GET /live` reports the same pool, including `live`. It stays healthy
+  during normal drain. A render holding a slot for 30 seconds, including
+  cleanup, makes the pool unhealthy. Kubernetes uses this endpoint for
+  startup and liveness and `/ready` for traffic.
 - `GET /metrics` exposes Prometheus counters `pdf_renders_total` by
   `status` (succeeded or failed) and gauges `pdf_render_queue_depth`,
   `pdf_render_active` and `pdf_render_capacity`. Counters reset on restart
   and count actual renderer calls, excluding the startup probe, cache hits,
-  coalesced duplicates and work that never started.
+  coalesced duplicates, cancellations and work that never started.
 
 `POOL_SIZE` controls concurrency (1 through 8, default 1).
 Allow memory for each concurrent browser and worker plus Node and the cache.
@@ -95,10 +145,10 @@ The watchdog samples Chromium memory. Use a container limit for hard enforcement
 ### Contract status
 
 [Backend OpenAPI](https://raw.githubusercontent.com/binaryisok/website_backend/main/openapi.json)
-defines worksheet jobs only. The render input, kind, failure message, download
+defines the worksheet result. The render input, kind, failure message, download
 negotiation and service key semantics are provisional pending backend publication.
-`contracts/shared.json` captures the shared fields from backend revision
-`04748d72ac981ce565800418688ba5472def0d27`. CI compares them with main and
+`contracts/shared.json` captures the shared fields and worksheet result from backend revision
+`71c5d778447ef4c597633be532191583492e71ec`. CI compares them with main and
 flags newly published render routes for reconciliation. To inspect a proposed
 update run `node contracts/check.mjs openapi.json --print`.
 
