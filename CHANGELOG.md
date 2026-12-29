@@ -18,3 +18,8 @@ First operational release for website_backend.
   SHA-tagged GHCR publishing, Kubernetes manifests and an
   [operations guide](docs/runbook.md).
 - Job IDs remain process-local. Drain before replacing a replica.
+- Added physics numerical, chemistry MCQ and maths mixed worksheet
+  templates with a keyed answer page, running header and footer, and
+  PDF golden tests. CI installs Liberation Sans to match the image.
+- Added one JSON render report per Chromium render with outcome, pages,
+  bytes, duration, page-cap hit and request ID.

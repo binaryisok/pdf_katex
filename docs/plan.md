@@ -47,10 +47,12 @@ Only the last 256 canceled and 256 failed records survive in memory.
 
 ## Release gates
 
-1. Run npm run check with Chromium and Poppler. Review changes to
-   test/worksheet.golden.json against the printed fixture. It records
-   page membership and label positions in PDF points with 3 pt horizontal
-   and 4 pt vertical tolerance. Verify the 100-render test, cancellation
+1. Run npm run check with Chromium, Poppler and Liberation fonts. Review
+   changes to test/worksheet.golden.json and the physics, chemistry and
+   maths goldens against their printed PDFs. Each records page membership
+   and label positions in PDF points with 3 pt horizontal and 4 pt
+   vertical tolerance. Without Liberation Sans, Arial falls back to other
+   metrics and the goldens fail. Verify the 100-render test, cancellation
    races, manifest tests, backend drift checks and CI container smoke.
 2. Promote only a green SHA. Supply both secrets and forward the exact
    signed path, body and headers. The backend Compose gateway inspected
@@ -92,10 +94,31 @@ its cumulative count and milliseconds.
 
 ### Final local verification
 
-Ran `CHROME_NO_SANDBOX=1 npm run check` twice at 63291c1 with Node
-22.23.3, Chromium and Poppler. Lint, formatting and TypeScript compilation
-passed both times. Each run passed 44 of 44 tests with 0 failures,
-0 cancellations, 0 skips and 0 todos. No intermittent failures observed.
+At 1690373, `CHROME_NO_SANDBOX=1 npm run check` passed locally with
+Node 22.23.3, Chromium 154, Poppler 25.03 and Liberation Sans. Lint,
+formatting and TypeScript compilation passed. The suite passed 53 of 53
+tests in 10 files with 0 failures, 0 cancellations, 0 skips and 0 todos.
+CI run 52563555244 passed the same 53 tests on Node 22.24.0. CI run
+52563550412 at d17c892 failed one test: the first Chromium render in
+test/assets.test.ts hit the 15 second render timeout on a cold runner.
+That commit only changed CI packages, and the next run passed unchanged.
+
+| File | Tests |
+| --- | ---: |
+| test/app.test.ts | 3 |
+| test/assets.test.ts | 1 |
+| test/deployment.test.ts | 4 |
+| test/document.test.ts | 5 |
+| test/load.test.ts | 2 |
+| test/render.test.ts | 11 |
+| test/report.test.ts | 2 |
+| test/retention.test.ts | 4 |
+| test/routes.test.ts | 12 |
+| test/worksheet.test.ts | 9 |
+| Total | 53 |
+
+The earlier load figures below come from two runs at 63291c1, when the
+suite had 44 tests.
 
 | Run | Test duration | 100 renders, two slots | Median | p95 | Max | Peak browser memory |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

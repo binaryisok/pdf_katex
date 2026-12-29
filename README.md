@@ -8,7 +8,8 @@ See AGENTS.md for the rules agents follow here, and docs/plan.md for the milesto
 
 ## Local operation
 
-Use Node 22.18+ on Linux with Chromium, procps and poppler-utils (for PDF tests). Run
+Use Node 22.18+ on Linux with Chromium, procps, poppler-utils and
+fonts-liberation (for PDF tests). Run
 `npm install --no-audit --no-fund` and `npm run check`. Supply nonblank
 `AUTH_KEY` and `PDF_HMAC_SECRET` through the environment and run `npm start` after building.
 `PORT` defaults to 3000 and `CHROME_PATH` to /usr/bin/chromium.
@@ -76,6 +77,13 @@ The renderer keeps each question with its lettered options when it fits,
 leaves working space and starts the answer key on a fresh page. The key
 preserves question numbers and skips missing answers. **Omit all answers
 for a student copy.** The renderer never infers correct choices.
+
+Every worksheet page carries "JEE Practice" at the top left and
+"Page N of M" at the bottom left, including answer-key pages. Body text
+and labels use Arial, which resolves to Liberation Sans in the image.
+templates/ holds three exam samples: physics numerical response,
+chemistry single correct option and maths mixed. Each prints its
+questions on page 1 and a keyed answer page 2.
 
 ### Routes
 
