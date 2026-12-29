@@ -57,7 +57,7 @@ The watchdog samples Chromium memory. Use a container limit for hard enforcement
 defines worksheet jobs only. The render input, kind, failure message, download
 negotiation and service key semantics are provisional pending backend publication.
 `contracts/shared.json` captures the shared fields from backend revision
-`a6c56dd693d7ec6d10d658352d6972a58a785d32`. CI compares them with main and
+`04748d72ac981ce565800418688ba5472def0d27`. CI compares them with main and
 flags newly published render routes for reconciliation. To inspect a proposed
 update run `node contracts/check.mjs openapi.json --print`.
 

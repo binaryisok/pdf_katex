@@ -13,6 +13,9 @@ const contract = {
     ),
   ),
 };
+// Optional worksheet output is private to that job type. Keep checking required fields.
+if (contract.job.properties.kind.enum?.join() === "worksheet")
+  delete contract.job.properties.result;
 if (process.argv.includes("--print"))
   console.log(JSON.stringify(contract, null, 2));
 else
