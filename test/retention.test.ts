@@ -5,7 +5,7 @@ import { DAY_MS, Jobs, retentionDays } from "../src/jobs.js";
 test("retention defaults to 90 days and requires positive whole days", () => {
   assert.equal(retentionDays(), 90);
   assert.equal(retentionDays("2"), 2);
-  for (const value of ["", "0", "-1", "1.5", "NaN", "1e9"])
+  for (const value of ["", "0", "-1", "1.5", "NaN", "91", "1e9"])
     assert.throws(() => retentionDays(value), /RETENTION_DAYS/);
 });
 
@@ -56,4 +56,23 @@ test("expired downloads and cache hits are blocked between sweeps", async (t) =>
   assert.equal(jobs.lookup(old.id, true), undefined);
   await jobs.submit("b");
   assert.equal(jobs.cacheStats().cacheHits, 0);
+});
+
+test("purge removes only PDFs strictly older than 90 days and is idempotent", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"] });
+  t.mock.method(console, "log", () => {});
+  const jobs = new Jobs(async (input) => Buffer.from(input));
+  const old = jobs.enqueue("old");
+  await jobs.submit("old");
+  t.mock.timers.tick(1);
+  const boundary = jobs.enqueue("boundary");
+  await jobs.submit("boundary");
+  t.mock.timers.tick(90 * DAY_MS);
+  assert.equal(jobs.purge(), 1);
+  assert.equal(jobs.purge(), 0);
+  assert.equal(jobs.lookup(old.id, true), undefined);
+  assert.equal(jobs.lookup(boundary.id, true)?.status, "succeeded");
+  t.mock.timers.tick(1);
+  assert.equal(jobs.purge(), 1);
+  assert.equal(jobs.lookup(boundary.id), undefined);
 });

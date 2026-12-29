@@ -140,7 +140,7 @@ Reapply the previous policy separately during rollback.
 
 ## Render retention
 
-Set RETENTION_DAYS to a positive whole number of days (default 90).
+Set RETENTION_DAYS to a whole number from 1 to 90 (default 90).
 Each replica purges PDFs and their job IDs every 24 hours from startup.
 Reads also expire entries older than the window. Hits never extend it.
 Each sweep and each on-access deletion logs only the expiredRenders count.

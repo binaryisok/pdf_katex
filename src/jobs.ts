@@ -1,9 +1,10 @@
 import { MAX_HTML_BYTES } from "./limits.js";
 import { createHash, randomUUID } from "node:crypto";
 export const DAY_MS = 86_400_000;
-export function retentionDays(value = "90") {
+const MAX_RETENTION_DAYS = 90;
+export function retentionDays(value = String(MAX_RETENTION_DAYS)) {
   const days = Number(value);
-  if (!/^\d+$/.test(value) || days < 1 || !Number.isSafeInteger(days * DAY_MS))
+  if (!/^\d+$/.test(value) || days < 1 || days > MAX_RETENTION_DAYS)
     throw Error("Invalid RETENTION_DAYS");
   return days;
 }
@@ -69,6 +70,7 @@ export class Jobs {
       }
     }
     console.log(JSON.stringify({ expiredRenders }));
+    return expiredRenders;
   }
   schedulePurge() {
     return setInterval(() => this.purge(), DAY_MS).unref();
