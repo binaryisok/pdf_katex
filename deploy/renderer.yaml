@@ -61,7 +61,7 @@ spec:
             periodSeconds: 2
             failureThreshold: 20
           readinessProbe:
-            httpGet: { path: /health, port: http }
+            httpGet: { path: /ready, port: http }
             periodSeconds: 3
           livenessProbe:
             httpGet: { path: /health, port: http }

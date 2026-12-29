@@ -18,11 +18,14 @@ const probe = await render("$x^2$");
 if (probe.toString("ascii", 0, 5) !== "%PDF-")
   throw Error("Browser probe failed");
 const purgeTimer = jobs.schedulePurge();
-const server = app(() => ({
-  ...jobs.state(),
-  browserRestarts: lifecycle.restarts,
-  ...jobs.cacheStats(),
-}))
+const server = app(
+  () => ({
+    ...jobs.state(),
+    browserRestarts: lifecycle.restarts,
+    ...jobs.cacheStats(),
+  }),
+  jobs.renderCounts,
+)
   .use(
     "/v1/renders",
     routes(jobs, process.env.AUTH_KEY!, process.env.PDF_HMAC_SECRET),

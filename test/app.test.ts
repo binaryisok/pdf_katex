@@ -19,7 +19,10 @@ test("reject invalid configuration before listening", () => {
 });
 test("probe reports current pool", async (t) => {
   const pool = { ready: false, active: 0, queued: 0, capacity: 1 };
-  const server = app(() => pool).listen(0, "127.0.0.1");
+  const server = app(
+    () => pool,
+    () => ({ succeeded: 0, failed: 0 }),
+  ).listen(0, "127.0.0.1");
   t.after(() => {
     server.close();
   });

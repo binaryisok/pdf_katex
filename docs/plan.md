@@ -5,7 +5,7 @@
 1. Implemented bearer and HMAC verification against website_backend src/clients/services.ts. Before rollout supply PDF_HMAC_SECRET and forward all signature headers through pdf_gateway or route directly. The existing lane strips signatures.
 2. Bounded HTML (32 KiB), body (200 KiB), Chromium slots (1–8), queue (8), and output (50 A4 pages, 16 MiB). Full queue returns 429 with Retry-After. Drain returns 503.
 3. Daily purge and read-time expiry use creation time. Enforced a 90-day maximum and tested exact cutoff, idempotence and deletion counts.
-4. Pending metrics and readiness.
+4. GET /metrics reports actual render outcomes and pool gauges. GET /ready reports pool state and returns 503 during drain. Kubernetes probes use it.
 5. Pending operator documentation.
 
 ## Milestones and file map

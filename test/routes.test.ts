@@ -13,7 +13,7 @@ const shared = JSON.parse(readFileSync("contracts/shared.json", "utf8"));
 async function fixture(t: TestContext, jobs: Jobs) {
   const secret = randomUUID();
   const key = randomUUID();
-  const server = app(jobs.state)
+  const server = app(jobs.state, jobs.renderCounts)
     .use("/v1/renders", routes(jobs, key, secret))
     .listen(0, "127.0.0.1");
   t.after(async () => {
@@ -246,4 +246,43 @@ test("backend signatures bind exact bytes, target, method and freshness", async 
     }),
     401,
   );
+});
+
+test("readiness and metrics follow queue, deduplication, failures and drain", async (t) => {
+  const gate = Promise.withResolvers<Buffer>();
+  const jobs = new Jobs(async (input) => {
+    if (input === "bad") throw Error("private");
+    return gate.promise;
+  });
+  const { base } = await fixture(t, jobs);
+  const read = (path: string) => fetch(new URL(path, base));
+  const first = jobs.submit("private");
+  const duplicate = jobs.submit("private");
+  const failure = assert.rejects(jobs.submit("bad"), /private/);
+  try {
+    const ready = await read("/ready");
+    assert.equal(ready.status, 200);
+    assert.deepEqual(await ready.json(), {
+      pool: { active: 1, queued: 1, capacity: 1, ready: true },
+    });
+    const metrics = await read("/metrics");
+    assert.match(metrics.headers.get("content-type")!, /^text\/plain/);
+    const busy = await metrics.text();
+    assert.match(busy, /^pdf_render_queue_depth 1$/m);
+    assert.match(busy, /^pdf_render_active 1$/m);
+    assert.match(busy, /^pdf_render_capacity 1$/m);
+    assert.doesNotMatch(busy, /private/);
+  } finally {
+    gate.resolve(Buffer.from("pdf"));
+  }
+  await Promise.all([first, duplicate, failure]);
+  await jobs.submit("private");
+  await jobs.drain();
+  const stopped = await read("/ready");
+  assert.equal(stopped.status, 503);
+  assert.deepEqual(await stopped.json(), { pool: jobs.state() });
+  const idle = await (await read("/metrics")).text();
+  assert.match(idle, /^pdf_render_queue_depth 0$/m);
+  assert.match(idle, /^pdf_renders_total\{status="succeeded"\} 1$/m);
+  assert.match(idle, /^pdf_renders_total\{status="failed"\} 1$/m);
 });

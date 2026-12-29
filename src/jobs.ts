@@ -33,6 +33,9 @@ export class Jobs {
     cacheRequests: this.requests,
     cacheHitRatio: this.requests ? this.hits / this.requests : 0,
   });
+  private succeeded = 0;
+  private failed = 0;
+  renderCounts = () => ({ succeeded: this.succeeded, failed: this.failed });
   private active = 0;
   private ready = true;
   constructor(
@@ -182,7 +185,12 @@ export class Jobs {
   private async renderJob({ input, requestId }: Job) {
     const start = performance.now();
     try {
-      return await this.render(input);
+      const pdf = await this.render(input);
+      this.succeeded++;
+      return pdf;
+    } catch (error) {
+      this.failed++;
+      throw error;
     } finally {
       if (requestId)
         console.log(
