@@ -1,3 +1,5 @@
+import { PDFDocument } from "pdf-lib";
+import { MAX_PAGES } from "../src/limits.js";
 import { test, type TestContext } from "node:test";
 import { once } from "node:events";
 import { createHmac, randomUUID } from "node:crypto";
@@ -366,4 +368,79 @@ test("signed status and cancellation stop queued and active jobs without poisoni
   } finally {
     hold.resolve(Buffer.from("late"));
   }
+});
+
+test("concurrent signed renders enforce slot, queue and PDF page limits", async (t) => {
+  const k = 2,
+    waiting = 3;
+  const gate = Promise.withResolvers<void>();
+  let active = 0,
+    peak = 0;
+  const jobs = new Jobs(
+    async (input, options) => {
+      peak = Math.max(peak, ++active);
+      try {
+        await gate.promise;
+        return await render(input, options);
+      } finally {
+        active--;
+      }
+    },
+    undefined,
+    undefined,
+    waiting,
+    k,
+  );
+  const { create } = await fixture(t, jobs);
+  const inputs = [1, 2, 3, MAX_PAGES, MAX_PAGES + 1].map(
+    (n) =>
+      "<section>" +
+      Array.from(
+        { length: n },
+        (_, i) => `<h2>Page ${i + 1}</h2><p>$x^2$</p>`,
+      ).join("") +
+      "</section>",
+  );
+  const start = performance.now();
+  try {
+    const accepted = await Promise.all(inputs.map(create));
+    const states = await Promise.all(
+      accepted.map(async (r) => {
+        assert.equal(r.status, 202);
+        return (await r.json()).status;
+      }),
+    );
+    assert.equal(states.filter((s) => s === "queued").length, waiting);
+    assert.deepEqual(jobs.state(), {
+      ready: true,
+      capacity: k,
+      active: k,
+      queued: waiting,
+    });
+    await checkError(await create("overflow"), 429);
+  } finally {
+    gate.resolve();
+  }
+  const timings: number[] = [];
+  await Promise.all(
+    inputs.map(async (input, i) => {
+      const result = jobs.submit(input);
+      if (i === inputs.length - 1)
+        return assert.rejects(result, /Page limit exceeded/);
+      const { pdf } = await result;
+      timings.push(Math.round(performance.now() - start));
+      const pages = (await PDFDocument.load(pdf)).getPageCount();
+      assert(pages <= MAX_PAGES);
+      assert.equal(pages, i === 3 ? MAX_PAGES : i + 1);
+    }),
+  );
+  assert.equal(peak, k);
+  assert.deepEqual(jobs.renderCounts(), { succeeded: 4, failed: 1 });
+  assert.deepEqual(jobs.state(), {
+    ready: true,
+    capacity: k,
+    active: 0,
+    queued: 0,
+  });
+  console.log({ peak, waiting, timings });
 });

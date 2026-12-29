@@ -62,3 +62,12 @@ Only the last 256 canceled and 256 failed records survive in memory.
    a separate job and check a retry. Monitor failures, queue depth and
    restarts. Roll back to the previous image and repeat smoke if any
    check fails. Resubmit lost jobs after rollback.
+
+## Local measurements (2026-12-29)
+
+The signed HTTP burst test admitted five distinct renders with two Chromium
+slots and three waiting positions. The sixth submission returned 429. Peak
+concurrency was two. Successful PDFs contained 1, 2, 3 and 50 pages, with
+completion times of 1346, 1354, 1989 and 2033 ms in completion order from
+burst start (including admission and the test barrier). The 51-page job
+failed without returning a truncated file. Both slots and the queue emptied.
