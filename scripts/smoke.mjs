@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -7,8 +7,26 @@ const base = new URL(process.argv[2]);
 assert(process.env.AUTH_KEY?.trim());
 const auth = { Authorization: "Bearer " + process.env.AUTH_KEY };
 const signal = AbortSignal.timeout(35000);
-const request = (path, options) =>
+const request = (path, options) => {
+  if (options?.headers?.Authorization) {
+    const ts = String(Math.floor(Date.now() / 1000)),
+      nonce = randomUUID();
+    options.headers = {
+      ...options.headers,
+      "x-timestamp": ts,
+      "x-nonce": nonce,
+      "x-signature": createHmac("sha256", process.env.PDF_HMAC_SECRET)
+        .update(
+          [options.method ?? "GET", path, ts, nonce, options.body ?? ""].join(
+            "\n",
+          ),
+        )
+        .digest("hex"),
+    };
+  }
+  return;
   fetch(new URL(path, base), { signal, redirect: "error", ...options });
+};
 async function health(status = 200) {
   const res = await request("/health");
   assert.equal(res.status, status);

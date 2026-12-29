@@ -1,6 +1,6 @@
 import { test, type TestContext } from "node:test";
 import { once } from "node:events";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { Jobs } from "../src/jobs.js";
@@ -11,9 +11,10 @@ import { render } from "../src/browser.js";
 const backend = JSON.parse(readFileSync("contracts/export.json", "utf8"));
 const shared = JSON.parse(readFileSync("contracts/shared.json", "utf8"));
 async function fixture(t: TestContext, jobs: Jobs) {
+  const secret = randomUUID();
   const key = randomUUID();
   const server = app(jobs.state)
-    .use("/v1/renders", routes(jobs, key))
+    .use("/v1/renders", routes(jobs, key, secret))
     .listen(0, "127.0.0.1");
   t.after(async () => {
     server.close();
@@ -24,17 +25,39 @@ async function fixture(t: TestContext, jobs: Jobs) {
   assert(address && typeof address === "object");
   const base = "http://127.0.0.1:" + address.port + "/v1/renders";
   const authorization = "Bearer " + key;
+  function sign(
+    method: string,
+    path: string,
+    body = "",
+    ts = String(Math.floor(Date.now() / 1000)),
+  ) {
+    const nonce = randomUUID();
+    return {
+      "x-timestamp": ts,
+      "x-nonce": nonce,
+      "x-signature": createHmac("sha256", secret)
+        .update([method, path, ts, nonce, body].join("\n"))
+        .digest("hex"),
+    };
+  }
   function post(body: string, type = "application/json", auth = authorization) {
     return fetch(base, {
       method: "POST",
-      headers: { authorization: auth, "content-type": type },
+      headers: {
+        ...sign("POST", "/v1/renders", body),
+        authorization: auth,
+        "content-type": type,
+      },
       body,
     });
   }
   function get(id: string, accept = "application/json") {
-    return fetch(base + "/" + id, { headers: { authorization, accept } });
+    return fetch(base + "/" + id, {
+      headers: { ...sign("GET", "/v1/renders/" + id), authorization, accept },
+    });
   }
   return {
+    sign,
     authorization,
     post,
     get,
@@ -147,7 +170,7 @@ test("request IDs cover health, auth errors and completed renders", async (t) =>
     if (input === "fail") throw Error("Render timeout");
     return Buffer.from("pdf");
   });
-  const { base, authorization } = await fixture(t, jobs);
+  const { base, authorization, sign } = await fixture(t, jobs);
   const headers = { "x-request-id": "caller-42" };
   for (const path of ["/health", "/unknown", "/v1/renders"]) {
     const response = await fetch(new URL(path, base), { headers });
@@ -162,6 +185,7 @@ test("request IDs cover health, auth errors and completed renders", async (t) =>
     const response = await fetch(base, {
       method: "POST",
       headers: {
+        ...sign("POST", "/v1/renders", JSON.stringify({ html })),
         authorization,
         "content-type": "application/json",
         "x-request-id": id,
@@ -183,4 +207,40 @@ test("request IDs cover health, auth errors and completed renders", async (t) =>
     assert.equal(record.event, "render");
     assert(Number.isFinite(record.duration_ms) && record.duration_ms >= 0);
   }
+});
+
+test("backend signatures bind exact bytes, target, method and freshness", async (t) => {
+  const jobs = new Jobs(async () => Buffer.from("pdf"));
+  const { base, authorization, sign } = await fixture(t, jobs);
+  const path = "/v1/renders",
+    body = ' { "html": "π" }';
+  const send = (headers: Record<string, string>) =>
+    fetch(base, {
+      method: "POST",
+      body,
+      headers: {
+        authorization,
+        "content-type": "application/json",
+        ...headers,
+      },
+    });
+  for (const headers of [
+    {},
+    sign("GET", path, body),
+    sign("POST", path + "?a", body),
+    sign("POST", path, body.trim()),
+    sign("POST", path, body, "1000000000"),
+  ])
+    await checkError(await send(headers), 401);
+  assert.equal(jobs.cacheStats().cacheRequests, 0);
+  const signed = sign("POST", path, body);
+  const res = await send(signed);
+  assert.equal(res.status, 202);
+  await checkError(await send(signed), 401);
+  await checkError(
+    await fetch(base + "/" + (await res.json()).id, {
+      headers: { authorization },
+    }),
+    401,
+  );
 });

@@ -3,6 +3,8 @@ import { app, config } from "./app.js";
 import { render, BrowserStats } from "./browser.js";
 import { Jobs, retentionDays } from "./jobs.js";
 const port = config(process.env);
+if (!process.env.PDF_HMAC_SECRET?.trim())
+  throw Error("PDF_HMAC_SECRET required");
 const lifecycle = new BrowserStats();
 const jobs = new Jobs(
   (input) => render(input, { lifecycle }),
@@ -21,7 +23,10 @@ const server = app(() => ({
   browserRestarts: lifecycle.restarts,
   ...jobs.cacheStats(),
 }))
-  .use("/v1/renders", routes(jobs, process.env.AUTH_KEY!))
+  .use(
+    "/v1/renders",
+    routes(jobs, process.env.AUTH_KEY!, process.env.PDF_HMAC_SECRET),
+  )
   .listen(port);
 for (const event of ["SIGTERM", "SIGINT"])
   process.once(event, () => {

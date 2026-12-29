@@ -1,3 +1,4 @@
+import { verifier } from "./auth.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import express, { type Response, type ErrorRequestHandler } from "express";
 import type { Jobs } from "./jobs.js";
@@ -22,7 +23,8 @@ function error(res: Response, status: keyof typeof codes, message: string) {
     request_id: res.get("x-request-id"),
   });
 }
-export function routes(jobs: Jobs, key: string) {
+export function routes(jobs: Jobs, key: string, secret: string) {
+  const verify = verifier(secret);
   if (!key.trim()) throw Error("AUTH_KEY required");
   const expected = digest("Bearer " + key);
   const router = express.Router();
@@ -32,14 +34,28 @@ export function routes(jobs: Jobs, key: string) {
       return error(res, 401, "Unauthorized");
     next();
   });
+  router.use(express.raw({ type: () => true, limit: "200kb", inflate: false }));
+  router.use((req, res, next) => {
+    if (!verify(req, req.body ?? Buffer.alloc(0)))
+      return error(res, 401, "Missing, invalid or replayed HMAC signature");
+    next();
+  });
   router.post(
     "/",
-    express.json({ limit: "200kb", inflate: false }),
+
     (req, res) => {
       if (!req.is("application/json"))
         return error(res, 415, "Expected application/json");
-      const html = req.body?.html;
-      if (typeof html !== "string" || Object.keys(req.body).length !== 1)
+      let body;
+      try {
+        body = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(req.body),
+        );
+      } catch {
+        return error(res, 400, "Malformed request");
+      }
+      const html = body?.html;
+      if (typeof html !== "string" || Object.keys(body).length !== 1)
         return error(res, 400, "Expected html");
       if (Buffer.byteLength(html) > 32768)
         return error(res, 413, "Markup too large");

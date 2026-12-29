@@ -46,6 +46,9 @@ spec:
             - { name: http, containerPort: 3000 }
           env:
             - { name: HOME, value: /tmp }
+            - name: PDF_HMAC_SECRET
+              valueFrom:
+                secretKeyRef: { name: pdf-katex, key: PDF_HMAC_SECRET }
             - name: AUTH_KEY
               valueFrom:
                 secretKeyRef: { name: pdf-katex, key: AUTH_KEY }

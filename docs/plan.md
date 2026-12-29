@@ -1,9 +1,12 @@
 # PDF renderer delivery plan
 
-website_backend is the sole caller and owns the wire format. Its main branch
-has no published PDF contract at planning time. Keep rendering internal until
-the versioned operation, authentication, limits and errors are specified.
-Health is an operational probe. No database or external queue is required.
+## Current hardening work
+
+1. Implemented bearer and HMAC verification against website_backend src/clients/services.ts. Before rollout supply PDF_HMAC_SECRET and forward all signature headers through pdf_gateway or route directly. The existing lane strips signatures.
+2. Pending resource limits and overload responses.
+3. Pending retention review.
+4. Pending metrics and readiness.
+5. Pending operator documentation.
 
 ## Milestones and file map
 
