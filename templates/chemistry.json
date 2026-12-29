@@ -1,0 +1,25 @@
+{
+  "topic": "Chemistry / Single correct option",
+  "questions": [
+    {
+      "prompt": "Which molecule has a linear geometry?",
+      "options": [
+        "$\\mathrm{H_2O}$",
+        "$\\mathrm{CO_2}$",
+        "$\\mathrm{NH_3}$",
+        "$\\mathrm{CH_4}$"
+      ],
+      "answer": "B"
+    },
+    {
+      "prompt": "What is the oxidation state of Mn in $\\mathrm{KMnO_4}$?",
+      "options": ["+2", "+4", "+6", "+7"],
+      "answer": "D"
+    },
+    {
+      "prompt": "Which element has the highest first ionisation energy?",
+      "options": ["Neon", "Oxygen", "Fluorine", "Nitrogen"],
+      "answer": "A"
+    }
+  ]
+}

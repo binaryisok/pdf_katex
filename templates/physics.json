@@ -1,0 +1,21 @@
+{
+  "topic": "Physics / Numerical response",
+  "questions": [
+    {
+      "prompt": "A cart starts from rest with constant acceleration $3\\,\\mathrm{m/s^2}$. Enter its speed in m/s after 6 s.",
+      "answer": "18"
+    },
+    {
+      "prompt": "A 2 kg ball moves at 5 m/s. Enter its kinetic energy in joules.",
+      "answer": "25"
+    },
+    {
+      "prompt": "A 12 V battery drives a current through a $4\\,\\Omega$ resistor. Enter the power in watts.",
+      "answer": "36"
+    },
+    {
+      "prompt": "A wave travels at 340 m/s with wavelength 2 m. Enter its frequency in Hz.",
+      "answer": "170"
+    }
+  ]
+}

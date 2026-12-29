@@ -1,0 +1,23 @@
+{
+  "topic": "Maths / Mixed practice",
+  "questions": [
+    {
+      "prompt": "Select the derivative of $x^3$ with respect to $x$.",
+      "options": ["$x^2$", "$3x$", "$3x^2$", "$x^4$"],
+      "answer": "C"
+    },
+    {
+      "prompt": "Enter the number of distinct real roots of $x^2-5x+6=0$.",
+      "answer": "2"
+    },
+    {
+      "prompt": "Select the value of $\\sin(\\pi/6)$.",
+      "options": ["0", "$1/2$", "1", "$-1/2$"],
+      "answer": "B"
+    },
+    {
+      "prompt": "Enter the sum of the first 20 positive integers.",
+      "answer": "210"
+    }
+  ]
+}
