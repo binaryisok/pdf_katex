@@ -33,6 +33,7 @@ async function health(status = 200) {
 }
 const before = await health();
 assert.equal((await request("/ready")).status, 200);
+assert.equal((await request("/live")).status, 200);
 assert.match(
   await (await request("/metrics")).text(),
   /^pdf_render_queue_depth \d+$/m,

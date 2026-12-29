@@ -10,6 +10,7 @@ export function config(env: NodeJS.ProcessEnv) {
 export function app(
   state: () => {
     ready: boolean;
+    live?: boolean;
     active: number;
     queued: number;
     capacity: number;
@@ -22,10 +23,14 @@ export function app(
     res.set("x-request-id", req.get("x-request-id") || randomUUID());
     next();
   });
-  server.get(["/health", "/ready"], (_, res) => {
+  server.get(["/health", "/ready", "/live"], (req, res) => {
     const pool = state();
     res.set("Cache-Control", "no-store");
-    res.status(pool.ready ? 200 : 503).json({ pool });
+    const live =
+      pool.live !== false && pool.capacity > 0 && pool.active <= pool.capacity;
+    res
+      .status(live && (req.path === "/live" || pool.ready) ? 200 : 503)
+      .json({ pool });
   });
   server.get("/metrics", (_, res) => {
     const { active, queued, capacity } = state();

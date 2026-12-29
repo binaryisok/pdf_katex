@@ -38,3 +38,34 @@ test("probe reports current pool", async (t) => {
   }
   assert.equal((await fetch(url + "/missing")).status, 404);
 });
+
+test("liveness tolerates saturation and drain but rejects stalled workers", async (t) => {
+  const pool = { ready: true, live: true, active: 1, capacity: 1, queued: 8 };
+  const server = app(
+    () => pool,
+    () => ({ succeeded: 0, failed: 0 }),
+  ).listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  for (const [ready, live] of [
+    [true, true],
+    [false, true],
+    [true, false],
+  ]) {
+    Object.assign(pool, { ready, live });
+    for (const path of ["/live", "/ready", "/health"]) {
+      const response: Response = await fetch(
+        "http://127.0.0.1:" + address.port + path,
+      );
+      assert.equal(
+        response.status,
+        live && (ready || path === "/live") ? 200 : 503,
+      );
+      assert.deepEqual(await response.json(), { pool });
+    }
+  }
+});

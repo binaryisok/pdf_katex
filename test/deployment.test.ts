@@ -68,3 +68,32 @@ test("both stages and the browser and sandbox packages are pinned", () => {
     ),
   );
 });
+
+test("ClusterIP, probes, secrets and shutdown match the single local pool", () => {
+  const service = resources.find((r) => r.kind === "Service").spec;
+  const deployment = resources.find((r) => r.kind === "Deployment").spec;
+  const [renderer] = pod.spec.containers;
+  assert.equal(deployment.replicas, 1);
+  assert.equal(deployment.strategy.type, "Recreate");
+  assert(pod.spec.terminationGracePeriodSeconds > 30);
+  assert.equal(service.type, "ClusterIP");
+  assert.deepEqual(service.selector, pod.metadata.labels);
+  assert.deepEqual(deployment.selector.matchLabels, service.selector);
+  const [port] = renderer.ports;
+  assert.deepEqual(service.ports, [{ port: 3000, targetPort: port.name }]);
+  assert.equal(port.containerPort, 3000);
+  for (const [probe, path] of [
+    [renderer.startupProbe, "/live"],
+    [renderer.livenessProbe, "/live"],
+    [renderer.readinessProbe, "/ready"],
+  ]) {
+    assert.deepEqual(probe.httpGet, { path, port: port.name });
+    assert(probe.timeoutSeconds <= probe.periodSeconds);
+  }
+  for (const key of ["AUTH_KEY", "PDF_HMAC_SECRET"]) {
+    assert.deepEqual(
+      renderer.env.find((v: { name: string }) => v.name === key),
+      { name: key, valueFrom: { secretKeyRef: { name: "pdf-katex", key } } },
+    );
+  }
+});

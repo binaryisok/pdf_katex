@@ -57,15 +57,19 @@ spec:
             requests: { cpu: "500m", memory: 768Mi }
             limits: { cpu: "2", memory: 1536Mi }
           startupProbe:
-            httpGet: { path: /health, port: http }
+            httpGet: { path: /live, port: http }
+            timeoutSeconds: 2
             periodSeconds: 2
             failureThreshold: 20
           readinessProbe:
             httpGet: { path: /ready, port: http }
+            timeoutSeconds: 2
             periodSeconds: 3
+            failureThreshold: 1
           livenessProbe:
-            httpGet: { path: /health, port: http }
-            periodSeconds: 10
+            httpGet: { path: /live, port: http }
+            timeoutSeconds: 2
+            periodSeconds: 5
             failureThreshold: 4
 ---
 apiVersion: v1

@@ -28,7 +28,7 @@ export class Jobs {
   private bytes = 0;
   private pending = new Map<string, Job>();
   private canceled = new Set<string>();
-  private running = new Set<Job>();
+  private running = new Map<Job, number>();
   private queue: Job[] = [];
   private hits = 0;
   private requests = 0;
@@ -84,6 +84,10 @@ export class Jobs {
   }
   schedulePurge() {
     return setInterval(() => this.purge(), DAY_MS).unref();
+  }
+  // Allow another render deadline for process teardown before declaring a stall.
+  live(now = performance.now()) {
+    return [...this.running.values()].every((start) => now - start < 30000);
   }
   state = () => ({
     ready: this.ready,
@@ -242,7 +246,7 @@ export class Jobs {
     if (!job) return;
     clearTimeout(job.timer);
     this.active++;
-    this.running.add(job);
+    this.running.set(job, performance.now());
     try {
       if (performance.now() >= job.expires) throw Error("Queue timeout");
       const pdf = await Promise.resolve().then(() => this.renderJob(job));
@@ -273,7 +277,7 @@ export class Jobs {
   async drain() {
     this.ready = false;
     await Promise.allSettled(
-      [...this.running, ...this.queue].map((job) => job.work),
+      [...this.running.keys(), ...this.queue].map((job) => job.work),
     );
   }
 }

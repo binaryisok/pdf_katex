@@ -21,6 +21,7 @@ const purgeTimer = jobs.schedulePurge();
 const server = app(
   () => ({
     ...jobs.state(),
+    live: jobs.live(),
     browserRestarts: lifecycle.restarts,
     ...jobs.cacheStats(),
   }),

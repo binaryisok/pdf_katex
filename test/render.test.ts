@@ -199,3 +199,14 @@ test("cancel interrupts Chromium and releases the slot", async () => {
     /Canceled/,
   );
 });
+test("pool detects stuck render cleanup until the slot is released", async () => {
+  const task = Promise.withResolvers<Buffer>();
+  const jobs = new Jobs(() => task.promise);
+  const job = jobs.enqueue("held");
+  assert(jobs.live());
+  jobs.cancel(job.id);
+  assert(!jobs.live(performance.now() + 30000));
+  task.resolve(Buffer.from("discard"));
+  await jobs.drain();
+  assert(jobs.live(performance.now() + 30000));
+});
