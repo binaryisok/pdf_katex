@@ -26,7 +26,9 @@ test("daily purge respects creation time, releases bytes and audits counts only"
   clearInterval(timer);
   jobs.purge();
   assert.deepEqual(
-    audit.mock.calls.map((call) => call.arguments),
+    audit.mock.calls
+      .map((call) => call.arguments)
+      .filter(([line]) => !String(line).includes('"event":"render"')),
     [['{"expiredRenders":1}'], ['{"expiredRenders":0}']],
   );
   assert.equal(jobs.lookup(old.id), undefined);

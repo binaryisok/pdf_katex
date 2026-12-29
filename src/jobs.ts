@@ -1,4 +1,5 @@
-import { MAX_HTML_BYTES } from "./limits.js";
+import { MAX_HTML_BYTES, MAX_PAGES } from "./limits.js";
+import type { RenderReport } from "./browser.js";
 import { createHash, randomUUID } from "node:crypto";
 export const DAY_MS = 86_400_000;
 const MAX_RETENTION_DAYS = 90;
@@ -45,7 +46,7 @@ export class Jobs {
   constructor(
     private render: (
       input: string,
-      options: { signal: AbortSignal },
+      options: { signal: AbortSignal; report: RenderReport },
     ) => Promise<Buffer>,
     private budget = 16 * 1024 * 1024,
     private wait = 10000,
@@ -221,24 +222,36 @@ export class Jobs {
     }
     return { id, work };
   }
+  // One JSON line per browser render. Cache hits and shared work do not render.
   private async renderJob({ input, requestId, controller: { signal } }: Job) {
     const start = performance.now();
+    const report: RenderReport = {};
+    let outcome = "failed",
+      capHit = false;
     try {
       signal.throwIfAborted();
-      const pdf = await this.render(input, { signal });
+      const pdf = await this.render(input, { signal, report });
+      report.bytes ??= pdf.length;
+      outcome = "succeeded";
       return pdf;
     } catch (error) {
-      if (!signal.aborted) this.failed++;
+      if (signal.aborted) outcome = "canceled";
+      else this.failed++;
+      capHit =
+        error instanceof Error && error.message === "Page limit exceeded";
       throw error;
     } finally {
-      if (requestId)
-        console.log(
-          JSON.stringify({
-            event: "render",
-            request_id: requestId,
-            duration_ms: performance.now() - start,
-          }),
-        );
+      console.log(
+        JSON.stringify({
+          event: "render",
+          request_id: requestId ?? null,
+          outcome,
+          pages: report.pages ?? null,
+          bytes: report.bytes ?? null,
+          duration_ms: Math.round(performance.now() - start),
+          page_cap_hit: capHit || (report.pages ?? 0) > MAX_PAGES,
+        }),
+      );
     }
   }
   private async next() {

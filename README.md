@@ -141,6 +141,21 @@ Keep the following unauthenticated endpoints on a private network.
   and count actual renderer calls, excluding the startup probe, cache hits,
   coalesced duplicates, cancellations and work that never started.
 
+Each renderer call writes one JSON line to stdout. Cache hits and
+coalesced duplicates do not render and write no line. A shared render
+carries the request ID of the submission that started it.
+
+```json
+{"event":"render","request_id":"caller-42","outcome":"succeeded","pages":2,"bytes":31874,"duration_ms":612,"page_cap_hit":false}
+```
+
+`outcome` is `succeeded`, `failed` or `canceled`. `pages` and `bytes`
+describe what Chromium printed and are `null` when printing never
+finished. Printing stops at 51 pages, so a page-cap failure reports
+`pages: 51` with `page_cap_hit: true` and returns no PDF. `request_id` is
+`null` only for internal calls that bypass HTTP. The line never contains
+HTML, PDF bytes or headers. test/report.test.ts pins the keys.
+
 `POOL_SIZE` controls concurrency (1 through 8, default 1).
 Allow memory for each concurrent browser and worker plus Node and the cache.
 The watchdog samples Chromium memory. Use a container limit for hard enforcement.

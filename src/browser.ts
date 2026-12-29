@@ -20,10 +20,14 @@ export class BrowserStats {
   }
 }
 
+// Filled during a render so callers can log what Chromium printed.
+export type RenderReport = { pages?: number; bytes?: number };
+
 export async function render(
   input: string,
   {
     signal: external = undefined as AbortSignal | undefined,
+    report = {} as RenderReport,
     onSample = undefined as undefined | ((kb: number) => void),
     lifecycle = new BrowserStats(),
     timeout = 15000,
@@ -121,12 +125,14 @@ export async function render(
       pageRanges: `1-${MAX_PAGES + 1}`,
       timeout,
     });
+    report.bytes = pdf.length;
     checkMemory();
     signal.throwIfAborted();
     if (pdf.length > 16 * 1024 * 1024) throw Error("PDF too large");
     const document = await PDFDocument.load(pdf, { updateMetadata: false });
+    report.pages = document.getPageCount();
     signal.throwIfAborted();
-    if (document.getPageCount() > MAX_PAGES) throw Error("Page limit exceeded");
+    if (report.pages > MAX_PAGES) throw Error("Page limit exceeded");
     return Buffer.from(pdf);
   } catch (error) {
     if (browser && !external?.aborted) {
