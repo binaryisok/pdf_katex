@@ -39,3 +39,11 @@ test("literal markup stays escaped and active attributes are removed", () => {
     "<p>&lt;script&gt; &amp; a &gt; b</p>",
   );
 });
+
+test("expanded math and escaped text share one byte budget", () => {
+  const expression = "$" + "x^2+".repeat(80) + "x$";
+  const math = expression.repeat(37);
+  assert(Buffer.byteLength(body(math)) < 2_000_000);
+  assert.throws(() => body(math + ">".repeat(10000)), /Expansion limit/);
+  assert.throws(() => body(math + expression), /Expansion limit/);
+});

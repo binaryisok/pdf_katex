@@ -1,4 +1,4 @@
-import { MAX_HTML_BYTES } from "./limits.js";
+import { MAX_HTML_BYTES, MAX_EXPANDED_BYTES } from "./limits.js";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
@@ -33,8 +33,9 @@ export function documentHtml(input: string) {
         (_, block, inline, paren, square) => {
           const math = block ?? inline ?? paren ?? square;
           if (++count > 128 || math.length > 1024) throw Error("Math limit");
+          let html;
           try {
-            const html = katex.renderToString(
+            html = katex.renderToString(
               math
                 .replaceAll("&lt;", "<")
                 .replaceAll("&gt;", ">")
@@ -47,16 +48,19 @@ export function documentHtml(input: string) {
                 output: "html",
               },
             );
-            size += html.length;
-            if (size > 2000000) throw Error();
-            return html;
           } catch {
             throw Error("Invalid math");
           }
+          size += Buffer.byteLength(html);
+          if (size > MAX_EXPANDED_BYTES)
+            throw Error("Expansion limit exceeded");
+          return html;
         },
       );
     },
   });
+  if (Buffer.byteLength(body) > MAX_EXPANDED_BYTES)
+    throw Error("Expansion limit exceeded");
   return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:"><style>${css}body{overflow-wrap:anywhere} @page{margin:16mm}
 section{font:12pt/1.5 Arial,sans-serif;color:#171717}
 section h1,section h2{font-size:19pt;border-bottom:1pt solid;padding-bottom:3mm;margin:0 0 6mm;break-after:avoid}

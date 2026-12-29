@@ -67,7 +67,10 @@ This extension belongs only in the render request. All supplied text must
 be nonblank. HTML is printed literally. KaTeX delimiters still work.
 Unknown fields are rejected. The 32 KiB limit applies after escaping text
 and generating markup. The same math limits apply to both input formats
-(128 expressions, 1,024 UTF-16 units each).
+(128 expressions, 1,024 UTF-16 units each). Invalid worksheets, JSON deeper
+than five levels and request bodies over 200 KiB return 400. The body limit
+applies before parsing for both formats. Jobs fail before Chromium starts if
+the sanitized body including expanded math exceeds 2,000,000 UTF-8 bytes.
 
 The renderer keeps each question with its lettered options when it fits,
 leaves working space and starts the answer key on a fresh page. The key
@@ -91,7 +94,7 @@ for a student copy.** The renderer never infers correct choices.
   sharing the ID**. The queue position is freed immediately. Active slots
   remain occupied through Chromium cleanup. Resubmission gets a new ID.
 - Invalid input returns 400, invalid credentials 401, missing jobs 404,
-  oversized input 413 and unsupported media 415. When all slots and eight
+  oversized raw HTML 413 and unsupported media 415. When all slots and eight
   queue positions are occupied, new distinct jobs receive 429 with
   `Retry-After: 1`. Wait at least one second before retrying. During drain,
   submissions receive 503. Jobs exceeding 50 A4 pages or 16 MiB fail

@@ -111,7 +111,7 @@ test("request errors match backend envelope", async (t) => {
     await checkError(await post(body), 400);
   await checkError(await create(" "), 400);
   await checkError(await create("é".repeat(16385)), 413);
-  await checkError(await create("x".repeat(210000)), 413);
+  await checkError(await create("x".repeat(210000)), 400);
   await checkError(await get("bad"), 400);
   await checkError(await get(randomUUID()), 404);
 });
@@ -443,4 +443,35 @@ test("concurrent signed renders enforce slot, queue and PDF page limits", async 
     queued: 0,
   });
   console.log({ peak, waiting, timings });
+});
+
+test("invalid worksheets fail before admission with actionable errors", async (t) => {
+  const jobs = new Jobs(async (input) => Buffer.from(input));
+  const { post } = await fixture(t, jobs);
+  const sheet = (prompt: unknown) =>
+    JSON.stringify({ worksheet: { topic: "T", questions: [{ prompt }] } });
+  for (const [body, message] of [
+    [sheet(null), "nonblank"],
+    [sheet("é".repeat(16384)), "32 KiB"],
+    [sheet("&".repeat(6600)), "32 KiB"],
+    [sheet("a".repeat(210000)), "200 KiB"],
+    [
+      sheet("nested").replace(
+        '"nested"',
+        "[".repeat(20000) + "0" + "]".repeat(20000),
+      ),
+      "nesting",
+    ],
+    [sheet("bad").slice(0, -1), "Malformed"],
+  ]) {
+    const response = await post(body);
+    await checkError(response.clone(), 400);
+    assert.match((await response.json()).message, new RegExp(message));
+  }
+  assert.equal(jobs.cacheStats().cacheRequests, 0);
+  const valid = {
+    topic: '[[[[[[["{',
+    questions: [{ prompt: "ok", options: ["A", "B"] }],
+  };
+  assert.equal((await post(JSON.stringify({ worksheet: valid }))).status, 202);
 });

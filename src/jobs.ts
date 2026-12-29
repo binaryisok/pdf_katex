@@ -151,6 +151,7 @@ export class Jobs {
         "Browser memory limit",
         "Invalid math",
         "Math limit",
+        "Expansion limit exceeded",
         "Page limit exceeded",
         "PDF too large",
       ].includes(message)

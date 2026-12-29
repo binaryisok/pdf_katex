@@ -1,4 +1,4 @@
-import { worksheet } from "./worksheet.js";
+import { worksheet, WorksheetError, checkJsonDepth } from "./worksheet.js";
 import { MAX_HTML_BYTES } from "./limits.js";
 import { verifier } from "./auth.js";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -52,10 +52,11 @@ export function routes(jobs: Jobs, key: string, secret: string) {
         return error(res, 415, "Expected application/json");
       let body;
       try {
-        body = JSON.parse(
-          new TextDecoder("utf-8", { fatal: true }).decode(req.body),
-        );
-      } catch {
+        const json = new TextDecoder("utf-8", { fatal: true }).decode(req.body);
+        checkJsonDepth(json);
+        body = JSON.parse(json);
+      } catch (err) {
+        if (err instanceof WorksheetError) return error(res, 400, err.message);
         return error(res, 400, "Malformed request");
       }
       let html = body?.html;
@@ -66,8 +67,10 @@ export function routes(jobs: Jobs, key: string, secret: string) {
               ? body.worksheet
               : body,
           );
-        } catch {
-          return error(res, 400, "Invalid worksheet");
+        } catch (err) {
+          if (err instanceof WorksheetError)
+            return error(res, 400, err.message);
+          throw err;
         }
       } else if (typeof html !== "string" || Object.keys(body).length !== 1)
         return error(res, 400, "Expected html");
@@ -126,7 +129,8 @@ export function routes(jobs: Jobs, key: string, secret: string) {
   });
   const handle: ErrorRequestHandler = (err, _req, res, _next) => {
     if (res.headersSent) return _next(err);
-    if (err.status === 413) return error(res, 413, "Payload too large");
+    if (err.status === 413)
+      return error(res, 400, "Request body exceeds 200 KiB");
     if (err.status === 415) return error(res, 415, "Unsupported encoding");
     if (err.status === 400) return error(res, 400, "Malformed request");
     error(res, 500, "Internal error");
